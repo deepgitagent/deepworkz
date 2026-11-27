@@ -14,8 +14,11 @@ def monthly_summary(txns, budgets, fixed_expenses):
     invested = 0.0
     self_transfer = 0.0   # self-transfers + card bill payments — ignored both ways
     income = 0.0
+    cash_in = 0.0         # ALL money credited to the account (raw inflow)
     for t in txns:
         cat = t.get("category") or "Miscellaneous"
+        if t["direction"] == "credit":
+            cash_in += t["amount"]
         if cat in EXCLUDED_CATEGORIES:
             self_transfer += t["amount"]
             continue
@@ -46,6 +49,7 @@ def monthly_summary(txns, budgets, fixed_expenses):
 
     return {
         "income": round(income, 2),
+        "cash_in": round(cash_in, 2),            # all money credited to the account
         "total_spend": round(total_spend, 2),    # excludes investments and self-transfers
         "invested": round(invested, 2),
         "self_transfer": round(self_transfer, 2),
