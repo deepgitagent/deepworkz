@@ -55,7 +55,7 @@ def monthly_summary(txns, budgets, fixed_expenses):
         "self_transfer": round(self_transfer, 2),
         "total_budget": total_budget,
         "fixed_total": round(fixed_total, 2),
-        "net": round(income - total_spend, 2),   # investments are NOT deducted
+        "net": round(cash_in - total_spend, 2),  # Cash Flow in − Spend (investments not deducted)
         "by_category": cat_rows,                  # spend categories only (no investments)
     }
 

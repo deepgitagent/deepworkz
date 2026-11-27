@@ -199,14 +199,9 @@ with tab_budget:
         prev = db.latest_budget(key, sel_month)
         return float(prev) if prev is not None else 0.0
 
-    ic, bc = st.columns(2)
-    income_val = ic.number_input("Monthly income (₹) — enter manually", min_value=0.0,
-                                 value=_eff("__INCOME__"), step=1000.0, key=f"income_{sel_month}",
-                                 help="Used as-is; not computed from credit transactions.")
-    total = bc.number_input("Total monthly budget (₹)", min_value=0.0,
+    total = st.number_input("Total monthly budget (₹)", min_value=0.0,
                             value=_eff("__TOTAL__"), step=1000.0, key=f"total_{sel_month}")
-    if st.button("Save income & budget"):
-        db.set_budget(sel_month, "__INCOME__", income_val)
+    if st.button("Save budget"):
         db.set_budget(sel_month, "__TOTAL__", total)
         st.success("Saved.")
 
@@ -305,14 +300,13 @@ with tab_dash:
         st.info("No data for this month.")
     else:
         summary = recommend.monthly_summary(txns, budgets, fixed)
-        m1, m2, m3, m4, m5, m6 = st.columns(6)
-        m1.metric("Income", f"₹{summary['income']:,.0f}", help="Your manual income figure")
-        m2.metric("Cash Flow in", f"₹{summary['cash_in']:,.0f}", help="All money credited to the account (raw inflow)")
-        m3.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
-        m4.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs, etc. — saved, not spent")
-        m5.metric("Net", f"₹{summary['net']:,.0f}", help="Income − Spend (investments not deducted)")
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Cash Flow in", f"₹{summary['cash_in']:,.0f}", help="All money credited to the account")
+        m2.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
+        m3.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
+        m4.metric("Net", f"₹{summary['net']:,.0f}", help="Cash Flow in − Spend (investments not deducted)")
         budget_left = (summary["total_budget"] - summary["total_spend"]) if summary["total_budget"] else None
-        m6.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—")
+        m5.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—")
         if summary.get("self_transfer"):
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
