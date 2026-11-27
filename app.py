@@ -304,8 +304,8 @@ with tab_dash:
         m1.metric("Cash Flow in", f"₹{summary['cash_in']:,.0f}", help="All money credited to the account")
         m2.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
         m3.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
-        budget_left = (summary["total_budget"] - summary["total_spend"]) if summary["total_budget"] else None
-        m4.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—")
+        m4.metric("Monthly Budget", f"₹{summary['total_budget']:,.0f}" if summary["total_budget"] else "—",
+                  help="Your total monthly budget")
         if summary.get("self_transfer"):
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
