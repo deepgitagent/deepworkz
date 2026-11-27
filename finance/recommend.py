@@ -14,7 +14,7 @@ def monthly_summary(txns, budgets, fixed_expenses):
     income = 0.0
     for t in txns:
         if t["direction"] == "debit":
-            cat = t.get("category") or "Other"
+            cat = t.get("category") or "Miscellaneous"
             if cat == "Self Transfer":
                 self_transfer += t["amount"]     # ignored — moving money between own accounts
             elif cat in INVESTMENT_CATEGORIES:
@@ -56,7 +56,7 @@ def monthly_summary(txns, budgets, fixed_expenses):
 def _fixed_by_category(fixed_expenses):
     d = defaultdict(float)
     for f in (fixed_expenses or []):
-        d[f.get("category") or "Other"] += f.get("amount", 0)
+        d[f.get("category") or "Miscellaneous"] += f.get("amount", 0)
     return d
 
 

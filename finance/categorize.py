@@ -14,6 +14,11 @@ _SELF_RE = re.compile(r"\b(self|sef)\b", re.I)          # /Sef — moving money 
 _CC_RE = re.compile(r"cc\s*bill\s*pay|credit\s*card\s*bill", re.I)  # CC BillPay — a real spend
 _FIRSTCLUB_RE = re.compile(r"first\s*club", re.I)       # FirstClub -> Groceries
 _LICIOUS_RE = re.compile(r"\blicious", re.I)            # Licious -> Food-Meat (\b avoids "delicious")
+_WIFE_RE = re.compile(r"malini\s*mis", re.I)           # MALINI MIS -> Wife
+_LAUNDRY_RE = re.compile(r"laundr", re.I)              # laundrymat/laundromat/laundry -> Laundry
+_DOGWALK_RE = re.compile(r"anjinappa", re.I)           # ANJINAPPA -> Dog Walker
+_CARWASH_RE = re.compile(r"dilal\s*uddi", re.I)        # DILAL UDDI -> Car wash
+_TEA_RE = re.compile(r"\btea\b", re.I)                 # standalone word TEA -> Tea expense
 _ASTRO_RE = re.compile(r"\bastro|\bdhyay", re.I)        # \bastro avoids false-matching "gastro"
 _KRISHN_RE = re.compile(r"new\s*krishn", re.I)
 
@@ -22,7 +27,9 @@ CATEGORIES = [
     "Utilities", "Rent & Housing", "Entertainment", "Health", "Travel",
     "Subscriptions", "Education", "Investments", "Insurance", "Loan & EMI",
     "Personal Care", "Services", "Astrology", "Gifts & Donations", "Food-Meat",
-    "Credit Card", "Transfers", "Self Transfer", "Cash", "Fees & Charges", "Other",
+    "Wife", "Tea expense", "Laundry", "Dog Walker", "Car wash", "Whey protein",
+    "Pet Expense", "Broadband", "Credit Card",
+    "Transfers", "Self Transfer", "Cash", "Fees & Charges", "Ma-Miscellaneous", "Miscellaneous",
 ]
 
 # keyword -> category (lowercased substring match on the description)
@@ -126,10 +133,21 @@ def hard_rule(description, direction=None):
         return "Groceries"
     if _LICIOUS_RE.search(d):
         return "Food-Meat"
+    if _WIFE_RE.search(d):
+        return "Wife"
+    if _LAUNDRY_RE.search(d):
+        return "Laundry"
+    if _DOGWALK_RE.search(d):
+        return "Dog Walker"
+    if _CARWASH_RE.search(d):
+        return "Car wash"
     if _ASTRO_RE.search(d):
         return "Astrology"
+    # specific tea merchants first, then the generic TEA word
     if _KRISHN_RE.search(d):
-        return "Food & Dining"
+        return "Tea expense"
+    if _TEA_RE.search(d):
+        return "Tea expense"
     if _INVEST_RE.search(d):      # MF/SIP debit may also contain UPI/ACH/bank tokens
         return "Investments"
     if direction == "credit" and ("salary" in d or "interest" in d or "refund" in d or "cashback" in d):
@@ -168,7 +186,7 @@ def categorize_llm(descriptions):
     # normalize to known categories
     clean = {}
     for k, v in result.items():
-        clean[k] = v if v in CATEGORIES else "Other"
+        clean[k] = v if v in CATEGORIES else "Miscellaneous"
     return clean
 
 
@@ -222,6 +240,6 @@ def categorize_transactions(txns, learned=None):
         uniq = sorted({t["_merch"] for t in unresolved})
         mapping = categorize_llm(uniq)
         for t in unresolved:
-            t["category"] = mapping.get(t["_merch"], "Other")
+            t["category"] = mapping.get(t["_merch"], "Miscellaneous")
             t.pop("_merch", None)
     return txns

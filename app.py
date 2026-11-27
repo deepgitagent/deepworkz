@@ -37,6 +37,7 @@ this_month = date.today().strftime("%Y-%m")
 # always offer the current and next month so you can pre-plan budgets before data arrives
 months = sorted(set(db.available_months()) | {this_month, _next_month(this_month)}, reverse=True)
 sel_month = st.sidebar.selectbox("Month", months, index=months.index(this_month))
+db.seed_month_from_previous(sel_month)   # replicate the budget template into new/upcoming months
 st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
 
 tab_upload, tab_budget, tab_dash, tab_reco = st.tabs(
@@ -138,7 +139,7 @@ with tab_upload:
             # learn merchant -> category from each correction (skip the unknown default)
             learned_n = 0
             for r in edited.itertuples():
-                if r.category and r.category != "Other":
+                if r.category and r.category != "Miscellaneous":
                     key = merchant_key(r.description)
                     if key:
                         db.set_learned(key, r.category)
@@ -152,25 +153,56 @@ with tab_upload:
 with tab_budget:
     st.subheader(f"Budget for {sel_month}")
     budgets = db.get_budgets(sel_month)
+    fixed = db.get_fixed_expenses()
+    fixed_total = sum(f["amount"] for f in fixed)
+    fixed_cats = {f["category"] for f in fixed}
+
+    # carry the template forward: default to this month's value, else the most recent prior month
+    def _eff(key):
+        if key in budgets:
+            return float(budgets[key])
+        prev = db.latest_budget(key, sel_month)
+        return float(prev) if prev is not None else 0.0
 
     ic, bc = st.columns(2)
     income_val = ic.number_input("Monthly income (₹) — enter manually", min_value=0.0,
-                                 value=float(budgets.get("__INCOME__", 0.0)), step=1000.0,
+                                 value=_eff("__INCOME__"), step=1000.0, key=f"income_{sel_month}",
                                  help="Used as-is; not computed from credit transactions.")
     total = bc.number_input("Total monthly budget (₹)", min_value=0.0,
-                            value=float(budgets.get("__TOTAL__", 0.0)), step=1000.0)
+                            value=_eff("__TOTAL__"), step=1000.0, key=f"total_{sel_month}")
     if st.button("Save income & budget"):
         db.set_budget(sel_month, "__INCOME__", income_val)
         db.set_budget(sel_month, "__TOTAL__", total)
         st.success("Saved.")
 
     st.markdown("**Per-category budgets (optional)**")
+    remaining = total - fixed_total
+    st.markdown(f"**Budget to allocate across non-fixed categories: ₹{remaining:,.0f}**")
+    st.caption("All categorised (non-fixed) categories, plus Gifts & Donations, Travel and Other.")
+
+    _no_budget = {"Income", "Self Transfer"}
+    always = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
+              "Pet Expense", "Transport", "Personal Care", "Broadband"}
+    used = {t["category"] for t in db.get_transactions() if t.get("category")}
+    show_cats = [c for c in CATEGORIES
+                 if c not in _no_budget
+                 and ((c in used and c not in fixed_cats) or c in always)]
+
+    allocated = 0.0
     cc = st.columns(3)
-    for i, cat in enumerate([c for c in CATEGORIES if c != "Income"]):
-        val = cc[i % 3].number_input(cat, min_value=0.0, value=float(budgets.get(cat, 0.0)),
-                                     step=500.0, key=f"b_{cat}")
+    for i, cat in enumerate(show_cats):
+        val = cc[i % 3].number_input(cat, min_value=0.0, value=_eff(cat), step=500.0,
+                                     key=f"b_{sel_month}_{cat}")
+        allocated += val
         if val != budgets.get(cat, 0.0):
             db.set_budget(sel_month, cat, val)
+
+    st.markdown(f"**Total allocated to non-fixed categories: ₹{allocated:,.0f}**")
+    diff = remaining - allocated
+    if diff >= 0:
+        st.markdown(f"**Excess (unallocated): :green[₹{diff:,.0f}]**")
+    else:
+        st.markdown(f"**Deficit (over-allocated): :red[₹{-diff:,.0f}]**")
 
     st.divider()
     st.subheader("Fixed / recurring expenses")
@@ -195,7 +227,7 @@ with tab_budget:
                 db.delete_fixed_expense(f["id"])
                 st.success(f"Removed {f['name']}.")
                 st.rerun()
-        st.caption(f"Total fixed: ₹{sum(f['amount'] for f in fixed):,.0f}/month")
+        st.markdown(f"### **Fixed cost per month: ₹{sum(f['amount'] for f in fixed):,.0f}**")
 
     st.divider()
     st.subheader("🔁 Suggested recurring expenses")

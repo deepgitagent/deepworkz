@@ -56,7 +56,7 @@ def detect_recurring(txns, min_months=2, existing_names=None, max_cv=0.35):
             "name": name,
             "key": key,
             "amount": round(median(amounts)),
-            "category": _mode([it.get("category") or "Other" for it in items]),
+            "category": _mode([it.get("category") or "Miscellaneous" for it in items]),
             "months": len(months),
             "count": len(items),
             "last_date": max(it["txn_date"] for it in items),

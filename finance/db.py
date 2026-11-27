@@ -63,6 +63,13 @@ def init_db():
             );
             """
         )
+        # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
+        c.execute("UPDATE transactions   SET category='Miscellaneous' WHERE category='Other'")
+        c.execute("UPDATE fixed_expenses SET category='Miscellaneous' WHERE category='Other'")
+        c.execute("UPDATE learned_categories SET category='Miscellaneous' WHERE category='Other'")
+        c.execute("UPDATE budgets SET category='Miscellaneous' "
+                  "WHERE category='Other' AND month NOT IN "
+                  "(SELECT month FROM budgets WHERE category='Miscellaneous')")
 
 
 # ---------- transactions ----------
@@ -138,6 +145,38 @@ def get_budgets(month):
     with _conn() as c:
         rows = c.execute("SELECT category, amount FROM budgets WHERE month=?", (month,)).fetchall()
     return {r["category"]: r["amount"] for r in rows}
+
+
+def seed_month_from_previous(month):
+    """If `month` has no budget rows yet, copy them from the most recent prior month
+    (replicates the budget template — total, income, per-category — forward). Returns True if seeded."""
+    with _conn() as c:
+        if c.execute("SELECT 1 FROM budgets WHERE month=? LIMIT 1", (month,)).fetchone():
+            return False
+        prev = c.execute(
+            "SELECT month FROM budgets WHERE month<? ORDER BY month DESC LIMIT 1", (month,)
+        ).fetchone()
+        if not prev:
+            return False
+        rows = c.execute(
+            "SELECT category, amount FROM budgets WHERE month=?", (prev["month"],)
+        ).fetchall()
+        for r in rows:
+            c.execute(
+                "INSERT OR IGNORE INTO budgets (month, category, amount) VALUES (?,?,?)",
+                (month, r["category"], r["amount"]),
+            )
+    return True
+
+
+def latest_budget(category, upto_month):
+    """Most recent budget amount for a category in any month <= upto_month (for carry-forward)."""
+    with _conn() as c:
+        row = c.execute(
+            "SELECT amount FROM budgets WHERE category=? AND month<=? ORDER BY month DESC LIMIT 1",
+            (category, upto_month),
+        ).fetchone()
+    return row["amount"] if row else None
 
 
 # ---------- fixed expenses ----------
