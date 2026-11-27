@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from finance import db, ingest, recommend, recurring
+from finance import db, ingest, recommend, recurring, email_sync
 from finance.categorize import (
     CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
 )
@@ -25,8 +25,9 @@ _changes = recategorize_rules_only(db.get_transactions(), db.get_learned_map())
 if _changes:
     db.set_categories_bulk(_changes)
 
-st.set_page_config(page_title="Personal Finance MVP", page_icon="💰", layout="wide")
-st.title("💰 Personal Finance MVP")
+st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
+st.title("🧭 PaisaPilot")
+st.caption("Your money, on autopilot.")
 
 # ---- month selector (sidebar) ----
 def _next_month(ym):
@@ -107,6 +108,33 @@ with tab_upload:
             else:
                 inserted = db.insert_transactions(txns)
                 st.success(f"Imported {inserted} new transactions ({len(txns) - inserted} duplicates).")
+
+    st.divider()
+    with st.expander("📧 Sync from bank emails (Yahoo / IMAP)", expanded=False):
+        if not email_sync.have_email_config():
+            st.info("Add YAHOO_EMAIL, YAHOO_APP_PASSWORD and BANK_SENDERS to your .env to enable "
+                    "email sync (use a Yahoo *app password*, not your login password).")
+        elif not have_llm():
+            st.warning("Email sync needs ANTHROPIC_API_KEY to read the alert emails.")
+        else:
+            d1, d2 = st.columns(2)
+            days = d1.number_input("Look back (days)", 1, 180, 30, key="email_days")
+            acct = d2.text_input("Account label", value="Savings", key="email_acct")
+            if st.button("📧 Sync now from email"):
+                with st.spinner("Reading bank emails…"):
+                    try:
+                        emails = email_sync.fetch_bank_emails(since_days=int(days))
+                        txns = email_sync.emails_to_transactions(emails, account=acct or None)
+                        if txns:
+                            categorize_transactions(txns, learned=db.get_learned_map())
+                            inserted = db.insert_transactions(txns)
+                            st.success(f"Scanned {len(emails)} emails · imported {inserted} new "
+                                       f"({len(txns) - inserted} duplicates).")
+                            st.rerun()
+                        else:
+                            st.info(f"Scanned {len(emails)} emails — no new transactions found.")
+                    except Exception as e:
+                        st.error(f"Email sync failed: {e}")
 
     st.divider()
     rc1, rc2 = st.columns([3, 1])
