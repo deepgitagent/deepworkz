@@ -216,18 +216,30 @@ with tab_budget:
             st.success(f"Added {fname}.")
     fixed = db.get_fixed_expenses()
     if fixed:
+        st.caption("Edit any value and click Save, or Remove to delete.")
         hc1, hc2, hc3, _ = st.columns([3, 2, 2, 1])
         hc1.caption("Name"); hc2.caption("Amount"); hc3.caption("Category")
+        edits = {}
         for f in fixed:
             c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
-            c1.write(f["name"])
-            c2.write(f"₹{f['amount']:,.0f}")
-            c3.write(f["category"])
+            name = c1.text_input("Name", value=f["name"], key=f"fx_name_{f['id']}",
+                                 label_visibility="collapsed")
+            amt = c2.number_input("Amount", value=float(f["amount"]), min_value=0.0, step=500.0,
+                                  key=f"fx_amt_{f['id']}", label_visibility="collapsed")
+            cat_idx = CATEGORIES.index(f["category"]) if f["category"] in CATEGORIES else len(CATEGORIES) - 1
+            cat = c3.selectbox("Category", CATEGORIES, index=cat_idx,
+                               key=f"fx_cat_{f['id']}", label_visibility="collapsed")
+            edits[f["id"]] = (name, amt, cat)
             if c4.button("Remove", key=f"del_fixed_{f['id']}"):
                 db.delete_fixed_expense(f["id"])
                 st.success(f"Removed {f['name']}.")
                 st.rerun()
-        st.markdown(f"### **Fixed cost per month: ₹{sum(f['amount'] for f in fixed):,.0f}**")
+        if st.button("Save fixed expenses"):
+            for fid, (n, a, ct) in edits.items():
+                db.update_fixed_expense(fid, n, a, ct)
+            st.success("Fixed expenses updated.")
+            st.rerun()
+        st.markdown(f"### **Fixed cost per month: ₹{sum(a for _, (n, a, ct) in edits.items()):,.0f}**")
 
     st.divider()
     st.subheader("🔁 Suggested recurring expenses")
@@ -272,7 +284,16 @@ with tab_dash:
         if not cat_df.empty:
             st.markdown("**Spend by category**")
             st.bar_chart(cat_df.set_index("category")["spent"])
-            st.dataframe(cat_df, hide_index=True, use_container_width=True)
+
+            def _delta_color(v):
+                if v is None or pd.isna(v):
+                    return ""
+                return "color: #ff4b4b" if v < 0 else "color: #2ecc71"  # red over budget, green under
+
+            styled = (cat_df.style
+                      .map(_delta_color, subset=["delta"])
+                      .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
+            st.dataframe(styled, hide_index=True, use_container_width=True)
 
         # month-on-month trend
         all_months = db.available_months()

@@ -194,6 +194,14 @@ def get_fixed_expenses():
             "SELECT * FROM fixed_expenses WHERE active=1 ORDER BY amount DESC").fetchall()]
 
 
+def update_fixed_expense(fid, name, amount, category):
+    with _conn() as c:
+        c.execute(
+            "UPDATE fixed_expenses SET name=?, amount=?, category=? WHERE id=?",
+            (name, float(amount), category, fid),
+        )
+
+
 def delete_fixed_expense(fid):
     with _conn() as c:
         c.execute("UPDATE fixed_expenses SET active=0 WHERE id=?", (fid,))

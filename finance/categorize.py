@@ -12,6 +12,7 @@ _INVEST_RE = re.compile(
 # user custom rules
 _SELF_RE = re.compile(r"\b(self|sef)\b", re.I)          # /Sef — moving money between own accounts
 _CC_RE = re.compile(r"cc\s*bill\s*pay|credit\s*card\s*bill", re.I)  # CC BillPay — a real spend
+_MMT_RE = re.compile(r"\bmmt\b", re.I)                  # MMT/IMPS -> Credit Card payment
 _FIRSTCLUB_RE = re.compile(r"first\s*club", re.I)       # FirstClub -> Groceries
 _LICIOUS_RE = re.compile(r"\blicious", re.I)            # Licious -> Food-Meat (\b avoids "delicious")
 _WIFE_RE = re.compile(r"malini\s*mis", re.I)           # MALINI MIS -> Wife
@@ -21,6 +22,7 @@ _CARWASH_RE = re.compile(r"dilal\s*uddi", re.I)        # DILAL UDDI -> Car wash
 _TEA_RE = re.compile(r"\btea\b", re.I)                 # standalone word TEA -> Tea expense
 _ASTRO_RE = re.compile(r"\bastro|\bdhyay", re.I)        # \bastro avoids false-matching "gastro"
 _KRISHN_RE = re.compile(r"new\s*krishn", re.I)
+_HOMESVC_RE = re.compile(r"\bpronto\b|urbanclap|urban\s*company", re.I)  # home services -> Utilities
 
 CATEGORIES = [
     "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
@@ -125,7 +127,7 @@ def hard_rule(description, direction=None):
     d = (description or "").lower()
     # Credit-card bill payment first — a CC BillPay may also look like a self payment,
     # but it IS a real spend, so it must win over the self-transfer rule.
-    if _CC_RE.search(d):
+    if _CC_RE.search(d) or _MMT_RE.search(d):
         return "Credit Card"
     if _SELF_RE.search(d):
         return "Self Transfer"
@@ -148,6 +150,8 @@ def hard_rule(description, direction=None):
         return "Tea expense"
     if _TEA_RE.search(d):
         return "Tea expense"
+    if _HOMESVC_RE.search(d):
+        return "Utilities"
     if _INVEST_RE.search(d):      # MF/SIP debit may also contain UPI/ACH/bank tokens
         return "Investments"
     if direction == "credit" and ("salary" in d or "interest" in d or "refund" in d or "cashback" in d):
