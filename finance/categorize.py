@@ -15,7 +15,9 @@ _SELF_RE = re.compile(r"\b(self|sef)\b", re.I)          # /Sef — moving money 
 # Excluded from spend — the card PURCHASES (imported from card emails) are the real spend,
 # so counting the bill payment too would double-count.
 _CCPAY_RE = re.compile(
-    r"payment\s+received\s+on.*credit\s*card|cc\s*bill\s*pay|credit\s*card\s*bill|\bmmt\b", re.I)
+    r"payment\s+received\s+on.*credit\s*card|cc\s*bill\s*pay|credit\s*card\s*bill|"
+    r"\bmmt\b[\s/|\-]+imps",   # MMT/IMPS bill transfer only — NOT 'MMT' MakeMyTrip purchases
+    re.I)
 _FIRSTCLUB_RE = re.compile(r"first\s*club", re.I)       # FirstClub -> Groceries
 _LICIOUS_RE = re.compile(r"\blicious", re.I)            # Licious -> Food-Meat (\b avoids "delicious")
 _WIFE_RE = re.compile(r"malini\s*mis", re.I)           # MALINI MIS -> Wife
