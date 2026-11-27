@@ -117,22 +117,29 @@ with tab_upload:
         elif not have_llm():
             st.warning("Email sync needs ANTHROPIC_API_KEY to read the alert emails.")
         else:
-            d1, d2 = st.columns(2)
-            days = d1.number_input("Look back (days)", 1, 180, 30, key="email_days")
-            acct = d2.text_input("Account label", value="Savings", key="email_acct")
+            _y, _m = map(int, sel_month.split("-"))
+            d1, d2, d3 = st.columns(3)
+            date_from = d1.date_input("From", value=date(_y, _m, 1), key="email_from")
+            date_to = d2.date_input("To", value=date.today(), key="email_to")
+            acct = d3.text_input("Account label", value="Savings", key="email_acct")
             if st.button("📧 Sync now from email"):
                 with st.spinner("Reading bank emails…"):
                     try:
-                        emails = email_sync.fetch_bank_emails(since_days=int(days))
+                        since_days = max(1, (date.today() - date_from).days + 1)
+                        emails = email_sync.fetch_bank_emails(since_days=since_days)
                         txns = email_sync.emails_to_transactions(emails, account=acct or None)
+                        # keep only transactions within the chosen date window
+                        txns = [t for t in txns
+                                if date_from.isoformat() <= t["txn_date"] <= date_to.isoformat()]
                         if txns:
                             categorize_transactions(txns, learned=db.get_learned_map())
                             inserted = db.insert_transactions(txns)
                             st.success(f"Scanned {len(emails)} emails · imported {inserted} new "
-                                       f"({len(txns) - inserted} duplicates).")
+                                       f"in {date_from} … {date_to} ({len(txns) - inserted} duplicates).")
                             st.rerun()
                         else:
-                            st.info(f"Scanned {len(emails)} emails — no new transactions found.")
+                            st.info(f"Scanned {len(emails)} emails — no new transactions in "
+                                    f"{date_from} … {date_to}.")
                     except Exception as e:
                         st.error(f"Email sync failed: {e}")
 
@@ -208,7 +215,7 @@ with tab_budget:
     st.markdown(f"**Budget to allocate across non-fixed categories: ₹{remaining:,.0f}**")
     st.caption("All categorised (non-fixed) categories, plus Gifts & Donations, Travel and Other.")
 
-    _no_budget = {"Income", "Self Transfer"}
+    _no_budget = {"Income", "Self Transfer", "Credit Card Payment"}
     always = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
               "Pet Expense", "Transport", "Personal Care", "Broadband"}
     used = {t["category"] for t in db.get_transactions() if t.get("category")}
@@ -306,7 +313,8 @@ with tab_dash:
         budget_left = (summary["total_budget"] - summary["total_spend"]) if summary["total_budget"] else None
         m5.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—")
         if summary.get("self_transfer"):
-            st.caption(f"↔️ Self-transfers (ignored, not spend): ₹{summary['self_transfer']:,.0f}")
+            st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
+                       f"₹{summary['self_transfer']:,.0f}")
 
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:

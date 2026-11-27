@@ -11,8 +11,11 @@ _INVEST_RE = re.compile(
 
 # user custom rules
 _SELF_RE = re.compile(r"\b(self|sef)\b", re.I)          # /Sef — moving money between own accounts
-_CC_RE = re.compile(r"cc\s*bill\s*pay|credit\s*card\s*bill", re.I)  # CC BillPay — a real spend
-_MMT_RE = re.compile(r"\bmmt\b", re.I)                  # MMT/IMPS -> Credit Card payment
+# Credit-card BILL PAYMENTS (MMT/CC BillPay from savings) and "payment received" card alerts.
+# Excluded from spend — the card PURCHASES (imported from card emails) are the real spend,
+# so counting the bill payment too would double-count.
+_CCPAY_RE = re.compile(
+    r"payment\s+received\s+on.*credit\s*card|cc\s*bill\s*pay|credit\s*card\s*bill|\bmmt\b", re.I)
 _FIRSTCLUB_RE = re.compile(r"first\s*club", re.I)       # FirstClub -> Groceries
 _LICIOUS_RE = re.compile(r"\blicious", re.I)            # Licious -> Food-Meat (\b avoids "delicious")
 _WIFE_RE = re.compile(r"malini\s*mis", re.I)           # MALINI MIS -> Wife
@@ -30,7 +33,7 @@ CATEGORIES = [
     "Subscriptions", "Education", "Investments", "Insurance", "Loan & EMI",
     "Personal Care", "Services", "Astrology", "Gifts & Donations", "Food-Meat",
     "Wife", "Tea expense", "Laundry", "Dog Walker", "Car wash", "Whey protein",
-    "Pet Expense", "Broadband", "Credit Card",
+    "Pet Expense", "Broadband", "Credit Card", "Credit Card Payment",
     "Transfers", "Self Transfer", "Cash", "Fees & Charges", "Ma-Miscellaneous", "Miscellaneous",
 ]
 
@@ -127,8 +130,8 @@ def hard_rule(description, direction=None):
     d = (description or "").lower()
     # Credit-card bill payment first — a CC BillPay may also look like a self payment,
     # but it IS a real spend, so it must win over the self-transfer rule.
-    if _CC_RE.search(d) or _MMT_RE.search(d):
-        return "Credit Card"
+    if _CCPAY_RE.search(d):
+        return "Credit Card Payment"
     if _SELF_RE.search(d):
         return "Self Transfer"
     if _FIRSTCLUB_RE.search(d):

@@ -4,20 +4,23 @@ from .llm import complete_json, complete_text, have_llm
 
 
 INVESTMENT_CATEGORIES = {"Investments"}
+# ignored entirely (both debit & credit): own-account moves and card bill payments
+EXCLUDED_CATEGORIES = {"Self Transfer", "Credit Card Payment"}
 
 
 def monthly_summary(txns, budgets, fixed_expenses):
     """Returns income, spend (excluding investments), invested, net, and spend-by-category."""
     spend = defaultdict(float)
     invested = 0.0
-    self_transfer = 0.0
+    self_transfer = 0.0   # self-transfers + card bill payments — ignored both ways
     income = 0.0
     for t in txns:
+        cat = t.get("category") or "Miscellaneous"
+        if cat in EXCLUDED_CATEGORIES:
+            self_transfer += t["amount"]
+            continue
         if t["direction"] == "debit":
-            cat = t.get("category") or "Miscellaneous"
-            if cat == "Self Transfer":
-                self_transfer += t["amount"]     # ignored — moving money between own accounts
-            elif cat in INVESTMENT_CATEGORIES:
+            if cat in INVESTMENT_CATEGORIES:
                 invested += t["amount"]          # money out, but saved not spent
             else:
                 spend[cat] += t["amount"]
