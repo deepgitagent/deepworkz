@@ -300,12 +300,19 @@ with tab_dash:
         st.info("No data for this month.")
     else:
         summary = recommend.monthly_summary(txns, budgets, fixed)
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Cash Flow in", f"₹{summary['cash_in']:,.0f}", help="All money credited to the account")
+        monthly_budget = summary["total_budget"]
+        diff = (monthly_budget - summary["total_spend"]) if monthly_budget else None
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Monthly Budget", f"₹{monthly_budget:,.0f}" if monthly_budget else "—")
         m2.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
-        m3.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
-        m4.metric("Monthly Budget", f"₹{summary['total_budget']:,.0f}" if summary["total_budget"] else "—",
-                  help="Your total monthly budget")
+        if diff is not None:
+            m3.metric("Budget left", f"₹{diff:,.0f}",
+                      delta="Excess" if diff >= 0 else "Deficit",
+                      delta_color="normal" if diff >= 0 else "inverse")
+        else:
+            m3.metric("Budget left", "—")
+        m4.metric("Cash Flow in", f"₹{summary['cash_in']:,.0f}", help="All money credited to the account")
+        m5.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
         if summary.get("self_transfer"):
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
