@@ -1,0 +1,293 @@
+"""Personal Finance MVP — local-first budget tracker with CSV/PDF import and LLM help.
+
+Run:  streamlit run app.py
+"""
+import io
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from finance import db, ingest, recommend, recurring
+from finance.categorize import (
+    CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
+)
+from finance.llm import have_llm
+
+db.init_db()
+
+# Auto-apply the latest rule-based + learned categories on every load (free, no LLM),
+# so the dashboard always reflects current rules without needing a manual re-categorize.
+_changes = recategorize_rules_only(db.get_transactions(), db.get_learned_map())
+if _changes:
+    db.set_categories_bulk(_changes)
+
+st.set_page_config(page_title="Personal Finance MVP", page_icon="💰", layout="wide")
+st.title("💰 Personal Finance MVP")
+
+# ---- month selector (sidebar) ----
+def _next_month(ym):
+    y, m = map(int, ym.split("-"))
+    return f"{y + (m // 12):04d}-{(m % 12) + 1:02d}"
+
+this_month = date.today().strftime("%Y-%m")
+# always offer the current and next month so you can pre-plan budgets before data arrives
+months = sorted(set(db.available_months()) | {this_month, _next_month(this_month)}, reverse=True)
+sel_month = st.sidebar.selectbox("Month", months, index=months.index(this_month))
+st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
+
+tab_upload, tab_budget, tab_dash, tab_reco = st.tabs(
+    ["📥 Import", "🎯 Budget & Fixed", "📊 Dashboard", "💡 Recommendations"]
+)
+
+# ===================== IMPORT =====================
+with tab_upload:
+    st.subheader("Import a statement")
+    account = st.text_input("Account label (e.g. 'HDFC Savings', 'Amex Card')", value="")
+    up = st.file_uploader("Upload statement (CSV, XLS, XLSX, or PDF)", type=["csv", "xls", "xlsx", "pdf"])
+
+    is_pdf = bool(up) and up.name.lower().endswith(".pdf")
+
+    if up and not is_pdf:
+        st.caption("The real transaction-table header is auto-detected (bank summary rows are skipped). "
+                   "If detection misses, set a manual skip below.")
+        skiprows = st.number_input(
+            "Manual: header rows to skip (only if auto-detect gets it wrong)",
+            min_value=0, max_value=50, value=0, step=1,
+        )
+        try:
+            df = ingest.load_statement_table(up.getvalue(), skiprows=int(skiprows))
+        except Exception as e:
+            st.error(f"Couldn't read the file: {e}")
+            st.stop()
+        df = df.dropna(axis=1, how="all")  # drop fully-empty columns
+        st.write("Detected table (first 15 rows):")
+        st.dataframe(df.head(15), use_container_width=True)
+        cols = list(df.columns)
+        c1, c2 = st.columns(2)
+        date_col = c1.selectbox("Date column", cols)
+        desc_col = c2.selectbox("Description column", cols, index=min(1, len(cols) - 1))
+        mode = st.radio("Amount format", ["Single signed column", "Separate debit / credit columns"])
+        mapping = {"date_col": date_col, "desc_col": desc_col}
+        if mode == "Single signed column":
+            mapping["amount_mode"] = "signed"
+            mapping["amount_col"] = st.selectbox("Amount column", cols)
+            mapping["expense_is_negative"] = st.checkbox("Expenses are negative numbers", value=True)
+        else:
+            mapping["amount_mode"] = "split"
+            mapping["debit_col"] = st.selectbox("Debit (money out) column", cols)
+            mapping["credit_col"] = st.selectbox("Credit (money in) column", cols)
+
+        if st.button("Parse & import CSV", type="primary"):
+            txns, skipped = ingest.normalize_csv(df, mapping, account=account or None, source_file=up.name)
+            if not txns:
+                st.error("No valid rows parsed. Check your column mapping.")
+            else:
+                with st.spinner("Categorizing…"):
+                    categorize_transactions(txns, learned=db.get_learned_map())
+                inserted = db.insert_transactions(txns)
+                st.success(f"Imported {inserted} new transactions "
+                           f"({len(txns) - inserted} duplicates, {skipped} skipped).")
+
+    elif is_pdf:
+        if not have_llm():
+            st.warning("PDF import needs ANTHROPIC_API_KEY set. Use CSV, or add the key and reload.")
+        elif st.button("Extract & import PDF", type="primary"):
+            with st.spinner("Reading PDF and extracting transactions…"):
+                text = ingest.extract_pdf_text(io.BytesIO(up.getvalue()))
+                txns = ingest.pdf_to_transactions(text, account=account or None, source_file=up.name)
+                if txns:
+                    categorize_transactions(txns, learned=db.get_learned_map())
+            if not txns:
+                st.error("Couldn't extract transactions from this PDF.")
+            else:
+                inserted = db.insert_transactions(txns)
+                st.success(f"Imported {inserted} new transactions ({len(txns) - inserted} duplicates).")
+
+    st.divider()
+    rc1, rc2 = st.columns([3, 1])
+    rc1.caption("Re-apply the latest rules (MF detection, UPI merchant parsing, your learned rules, "
+                "and the LLM if connected) to ALL previously-imported transactions.")
+    if rc2.button("🔄 Re-categorize all"):
+        allt = db.get_transactions()
+        if allt:
+            with st.spinner("Re-categorizing…"):
+                categorize_transactions(allt, learned=db.get_learned_map())
+                db.set_categories_bulk({int(t["id"]): t["category"] for t in allt})
+            st.success(f"Re-categorized {len(allt)} transactions.")
+            st.rerun()
+        else:
+            st.info("No transactions to re-categorize yet.")
+
+    st.caption(f"Transactions in **{sel_month}**")
+    rows = db.get_transactions(month=sel_month)
+    if rows:
+        edf = pd.DataFrame(rows)[["id", "txn_date", "description", "amount", "direction", "category", "account"]]
+        edited = st.data_editor(
+            edf, hide_index=True, use_container_width=True,
+            column_config={"category": st.column_config.SelectboxColumn("category", options=CATEGORIES),
+                           "id": None},
+            disabled=["txn_date", "description", "amount", "direction", "account"],
+            key="txn_editor",
+        )
+        if st.button("Save category edits"):
+            db.set_categories_bulk({int(r.id): r.category for r in edited.itertuples()})
+            # learn merchant -> category from each correction (skip the unknown default)
+            learned_n = 0
+            for r in edited.itertuples():
+                if r.category and r.category != "Other":
+                    key = merchant_key(r.description)
+                    if key:
+                        db.set_learned(key, r.category)
+                        learned_n += 1
+            st.success(f"Saved. Learned {learned_n} merchant rules — they'll auto-apply on future imports.")
+        st.caption(f"📚 {db.learned_count()} learned merchant rules so far.")
+    else:
+        st.info("No transactions for this month yet. Import a statement above.")
+
+# ===================== BUDGET & FIXED =====================
+with tab_budget:
+    st.subheader(f"Budget for {sel_month}")
+    budgets = db.get_budgets(sel_month)
+
+    ic, bc = st.columns(2)
+    income_val = ic.number_input("Monthly income (₹) — enter manually", min_value=0.0,
+                                 value=float(budgets.get("__INCOME__", 0.0)), step=1000.0,
+                                 help="Used as-is; not computed from credit transactions.")
+    total = bc.number_input("Total monthly budget (₹)", min_value=0.0,
+                            value=float(budgets.get("__TOTAL__", 0.0)), step=1000.0)
+    if st.button("Save income & budget"):
+        db.set_budget(sel_month, "__INCOME__", income_val)
+        db.set_budget(sel_month, "__TOTAL__", total)
+        st.success("Saved.")
+
+    st.markdown("**Per-category budgets (optional)**")
+    cc = st.columns(3)
+    for i, cat in enumerate([c for c in CATEGORIES if c != "Income"]):
+        val = cc[i % 3].number_input(cat, min_value=0.0, value=float(budgets.get(cat, 0.0)),
+                                     step=500.0, key=f"b_{cat}")
+        if val != budgets.get(cat, 0.0):
+            db.set_budget(sel_month, cat, val)
+
+    st.divider()
+    st.subheader("Fixed / recurring expenses")
+    with st.form("fixed_form", clear_on_submit=True):
+        f1, f2, f3 = st.columns([2, 1, 1])
+        fname = f1.text_input("Name (e.g. Rent, SIP, Netflix)")
+        famt = f2.number_input("Amount (₹)", min_value=0.0, step=500.0)
+        fcat = f3.selectbox("Category", CATEGORIES)
+        if st.form_submit_button("Add") and fname and famt:
+            db.add_fixed_expense(fname, famt, fcat)
+            st.success(f"Added {fname}.")
+    fixed = db.get_fixed_expenses()
+    if fixed:
+        hc1, hc2, hc3, _ = st.columns([3, 2, 2, 1])
+        hc1.caption("Name"); hc2.caption("Amount"); hc3.caption("Category")
+        for f in fixed:
+            c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
+            c1.write(f["name"])
+            c2.write(f"₹{f['amount']:,.0f}")
+            c3.write(f["category"])
+            if c4.button("Remove", key=f"del_fixed_{f['id']}"):
+                db.delete_fixed_expense(f["id"])
+                st.success(f"Removed {f['name']}.")
+                st.rerun()
+        st.caption(f"Total fixed: ₹{sum(f['amount'] for f in fixed):,.0f}/month")
+
+    st.divider()
+    st.subheader("🔁 Suggested recurring expenses")
+    st.caption("Auto-detected from your history — merchants that recur ~monthly with a stable amount.")
+    all_txns = db.get_transactions()
+    existing_names = [f["name"] for f in db.get_fixed_expenses()]
+    suggestions = recurring.detect_recurring(all_txns, min_months=2, existing_names=existing_names)
+    if not suggestions:
+        st.info("Nothing yet — import at least 2 months of statements to detect recurring expenses.")
+    else:
+        for s in suggestions:
+            c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
+            c1.markdown(f"**{s['name']}** · {s['category']}")
+            c2.write(f"~₹{s['amount']:,.0f}/mo")
+            c3.write(f"{s['months']} months · {s['count']}×")
+            if c4.button("Add", key=f"rec_{s['key']}"):
+                db.add_fixed_expense(s["name"], s["amount"], s["category"])
+                st.success(f"Added {s['name']} as a fixed expense.")
+                st.rerun()
+
+# ===================== DASHBOARD =====================
+with tab_dash:
+    st.subheader(f"Dashboard — {sel_month}")
+    txns = db.get_transactions(month=sel_month)
+    budgets = db.get_budgets(sel_month)
+    fixed = db.get_fixed_expenses()
+    if not txns:
+        st.info("No data for this month.")
+    else:
+        summary = recommend.monthly_summary(txns, budgets, fixed)
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Income", f"₹{summary['income']:,.0f}")
+        m2.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
+        m3.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs, etc. — saved, not spent")
+        m4.metric("Net", f"₹{summary['net']:,.0f}", help="Income − Spend (investments not deducted)")
+        budget_left = (summary["total_budget"] - summary["total_spend"]) if summary["total_budget"] else None
+        m5.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—")
+        if summary.get("self_transfer"):
+            st.caption(f"↔️ Self-transfers (ignored, not spend): ₹{summary['self_transfer']:,.0f}")
+
+        cat_df = pd.DataFrame(summary["by_category"])
+        if not cat_df.empty:
+            st.markdown("**Spend by category**")
+            st.bar_chart(cat_df.set_index("category")["spent"])
+            st.dataframe(cat_df, hide_index=True, use_container_width=True)
+
+        # month-on-month trend
+        all_months = db.available_months()
+        trend = []
+        for m in sorted(all_months):
+            mt = db.get_transactions(month=m)
+            spend = sum(t["amount"] for t in mt if t["direction"] == "debit")
+            inc = sum(t["amount"] for t in mt if t["direction"] == "credit")
+            trend.append({"month": m, "spend": spend, "income": inc})
+        if len(trend) > 1:
+            st.markdown("**Month-on-month**")
+            st.line_chart(pd.DataFrame(trend).set_index("month"))
+
+# ===================== RECOMMENDATIONS =====================
+with tab_reco:
+    st.subheader(f"Recommendations — {sel_month}")
+    txns = db.get_transactions(month=sel_month)
+    budgets = db.get_budgets(sel_month)
+    fixed = db.get_fixed_expenses()
+    if not txns:
+        st.info("Import some transactions first.")
+    elif st.button("Analyze & propose next month's budget", type="primary"):
+        summary = recommend.monthly_summary(txns, budgets, fixed)
+        # light prior-month context
+        prev = []
+        for m in sorted(db.available_months())[-4:]:
+            if m == sel_month:
+                continue
+            mt = db.get_transactions(month=m)
+            prev.append(recommend.monthly_summary(mt, db.get_budgets(m), fixed))
+        with st.spinner("Thinking…"):
+            out = recommend.recommend(summary, prev_months=prev, fixed_expenses=fixed)
+        st.markdown("### Analysis")
+        st.write(out["analysis"])
+        if out.get("proposed_budget"):
+            st.markdown("### Proposed budget for next month")
+            pdf_ = pd.DataFrame(
+                [{"category": k, "proposed": round(v)} for k, v in out["proposed_budget"].items()]
+            ).sort_values("proposed", ascending=False)
+            st.dataframe(pdf_, hide_index=True, use_container_width=True)
+            total_proposed = sum(out["proposed_budget"].values())
+            st.metric("Proposed total budget", f"₹{total_proposed:,.0f}")
+            if st.button("Apply as next month's budget"):
+                import datetime as _dt
+                y, mo = map(int, sel_month.split("-"))
+                nxt = f"{y + (mo // 12):04d}-{(mo % 12) + 1:02d}"
+                for k, v in out["proposed_budget"].items():
+                    db.set_budget(nxt, k, v)
+                db.set_budget(nxt, "__TOTAL__", sum(out["proposed_budget"].values()))
+                st.success(f"Applied to {nxt}.")

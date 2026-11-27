@@ -1,0 +1,185 @@
+"""SQLite storage: transactions, budgets, fixed expenses. Local-first, nothing leaves the machine."""
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+
+DB_PATH = os.environ.get(
+    "FINANCE_DB",
+    os.path.join(os.path.dirname(os.path.dirname(__file__)), "finance.db"),
+)
+
+TOTAL_KEY = "__TOTAL__"  # special "category" used for the overall monthly budget
+
+
+@contextmanager
+def _conn():
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+
+def init_db():
+    with _conn() as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS transactions (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                txn_date    TEXT NOT NULL,          -- ISO YYYY-MM-DD
+                amount      REAL NOT NULL,          -- always positive
+                direction   TEXT NOT NULL,          -- 'debit' | 'credit'
+                description TEXT NOT NULL,
+                category    TEXT,
+                account     TEXT,
+                source_file TEXT,
+                dedup_hash  TEXT UNIQUE,
+                created_at  TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS budgets (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                month    TEXT NOT NULL,             -- 'YYYY-MM'
+                category TEXT NOT NULL,             -- real category or __TOTAL__
+                amount   REAL NOT NULL,
+                UNIQUE(month, category)
+            );
+
+            CREATE TABLE IF NOT EXISTS fixed_expenses (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                name     TEXT NOT NULL,
+                amount   REAL NOT NULL,
+                category TEXT,
+                active   INTEGER DEFAULT 1
+            );
+
+            CREATE TABLE IF NOT EXISTS learned_categories (
+                merchant_key TEXT PRIMARY KEY,   -- normalized merchant signature
+                category     TEXT NOT NULL,
+                updated_at   TEXT
+            );
+            """
+        )
+
+
+# ---------- transactions ----------
+def insert_transactions(txns):
+    """txns: list of dicts with keys txn_date, amount, direction, description,
+    category, account, source_file, dedup_hash. Returns count actually inserted (dedup-aware)."""
+    inserted = 0
+    now = datetime.utcnow().isoformat()
+    with _conn() as c:
+        for t in txns:
+            try:
+                c.execute(
+                    """INSERT INTO transactions
+                       (txn_date, amount, direction, description, category,
+                        account, source_file, dedup_hash, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        t["txn_date"], float(t["amount"]), t["direction"],
+                        t["description"], t.get("category"), t.get("account"),
+                        t.get("source_file"), t["dedup_hash"], now,
+                    ),
+                )
+                inserted += 1
+            except sqlite3.IntegrityError:
+                pass  # duplicate dedup_hash -> skip
+    return inserted
+
+
+def get_transactions(month=None, direction=None):
+    q = "SELECT * FROM transactions WHERE 1=1"
+    args = []
+    if month:
+        q += " AND substr(txn_date,1,7) = ?"
+        args.append(month)
+    if direction:
+        q += " AND direction = ?"
+        args.append(direction)
+    q += " ORDER BY txn_date DESC, id DESC"
+    with _conn() as c:
+        return [dict(r) for r in c.execute(q, args).fetchall()]
+
+
+def update_category(txn_id, category):
+    with _conn() as c:
+        c.execute("UPDATE transactions SET category=? WHERE id=?", (category, txn_id))
+
+
+def set_categories_bulk(id_to_cat):
+    with _conn() as c:
+        for tid, cat in id_to_cat.items():
+            c.execute("UPDATE transactions SET category=? WHERE id=?", (cat, tid))
+
+
+def available_months():
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT DISTINCT substr(txn_date,1,7) m FROM transactions ORDER BY m DESC"
+        ).fetchall()
+    return [r["m"] for r in rows]
+
+
+# ---------- budgets ----------
+def set_budget(month, category, amount):
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO budgets (month, category, amount) VALUES (?,?,?)
+               ON CONFLICT(month, category) DO UPDATE SET amount=excluded.amount""",
+            (month, category, float(amount)),
+        )
+
+
+def get_budgets(month):
+    with _conn() as c:
+        rows = c.execute("SELECT category, amount FROM budgets WHERE month=?", (month,)).fetchall()
+    return {r["category"]: r["amount"] for r in rows}
+
+
+# ---------- fixed expenses ----------
+def add_fixed_expense(name, amount, category):
+    with _conn() as c:
+        c.execute(
+            "INSERT INTO fixed_expenses (name, amount, category, active) VALUES (?,?,?,1)",
+            (name, float(amount), category),
+        )
+
+
+def get_fixed_expenses():
+    with _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM fixed_expenses WHERE active=1 ORDER BY amount DESC").fetchall()]
+
+
+def delete_fixed_expense(fid):
+    with _conn() as c:
+        c.execute("UPDATE fixed_expenses SET active=0 WHERE id=?", (fid,))
+
+
+# ---------- learned merchant -> category rules ----------
+def set_learned(merchant_key, category):
+    if not merchant_key or not category:
+        return
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO learned_categories (merchant_key, category, updated_at)
+               VALUES (?,?,?)
+               ON CONFLICT(merchant_key) DO UPDATE SET
+                 category=excluded.category, updated_at=excluded.updated_at""",
+            (merchant_key, category, datetime.utcnow().isoformat()),
+        )
+
+
+def get_learned_map():
+    with _conn() as c:
+        return {r["merchant_key"]: r["category"]
+                for r in c.execute("SELECT merchant_key, category FROM learned_categories").fetchall()}
+
+
+def learned_count():
+    with _conn() as c:
+        return c.execute("SELECT COUNT(*) n FROM learned_categories").fetchone()["n"]

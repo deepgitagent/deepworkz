@@ -1,0 +1,13 @@
+# Secrets & private data — NEVER commit
+.env
+*.db
+finance.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# OS
+.DS_Store

@@ -1,0 +1,227 @@
+"""Transaction categorization: fast keyword rules first, LLM fallback for the rest."""
+import re
+from .llm import complete_json, have_llm
+
+# Mutual funds / SIPs / pension — money OUT but it's investment, not spend.
+# \b word-boundaries keep short tokens like "mf"/"sip" from matching inside other words.
+_INVEST_RE = re.compile(
+    r"\b(mutual\s*fund|mutual|mf|sip|folio|elss|nps)\b|bsestarmf|mf\s*util|indian\s*clearing",
+    re.I,
+)
+
+# user custom rules
+_SELF_RE = re.compile(r"\b(self|sef)\b", re.I)          # /Sef — moving money between own accounts
+_CC_RE = re.compile(r"cc\s*bill\s*pay|credit\s*card\s*bill", re.I)  # CC BillPay — a real spend
+_FIRSTCLUB_RE = re.compile(r"first\s*club", re.I)       # FirstClub -> Groceries
+_LICIOUS_RE = re.compile(r"\blicious", re.I)            # Licious -> Food-Meat (\b avoids "delicious")
+_ASTRO_RE = re.compile(r"\bastro|\bdhyay", re.I)        # \bastro avoids false-matching "gastro"
+_KRISHN_RE = re.compile(r"new\s*krishn", re.I)
+
+CATEGORIES = [
+    "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
+    "Utilities", "Rent & Housing", "Entertainment", "Health", "Travel",
+    "Subscriptions", "Education", "Investments", "Insurance", "Loan & EMI",
+    "Personal Care", "Services", "Astrology", "Gifts & Donations", "Food-Meat",
+    "Credit Card", "Transfers", "Self Transfer", "Cash", "Fees & Charges", "Other",
+]
+
+# keyword -> category (lowercased substring match on the description)
+RULES = {
+    "swiggy": "Food & Dining", "zomato": "Food & Dining", "restaurant": "Food & Dining",
+    "starbucks": "Food & Dining", "cafe": "Food & Dining", "dominos": "Food & Dining",
+    "bigbasket": "Groceries", "blinkit": "Groceries", "zepto": "Groceries",
+    "dmart": "Groceries", "grofers": "Groceries", "instamart": "Groceries",
+    "uber": "Transport", "ola": "Transport", "rapido": "Transport", "irctc": "Transport",
+    "fuel": "Transport", "petrol": "Transport", "metro": "Transport", "fastag": "Transport",
+    "amazon": "Shopping", "flipkart": "Shopping", "myntra": "Shopping", "ajio": "Shopping",
+    "electricity": "Utilities", "water bill": "Utilities", "gas": "Utilities",
+    "broadband": "Utilities", "airtel": "Utilities", "jio": "Utilities", "recharge": "Utilities",
+    "rent": "Rent & Housing", "maintenance": "Rent & Housing",
+    "netflix": "Subscriptions", "spotify": "Subscriptions", "prime": "Subscriptions",
+    "hotstar": "Subscriptions", "youtube": "Subscriptions", "icloud": "Subscriptions",
+    "bookmyshow": "Entertainment", "pvr": "Entertainment", "inox": "Entertainment",
+    "pharmacy": "Health", "apollo": "Health", "hospital": "Health", "medical": "Health",
+    "pharmeasy": "Health", "1mg": "Health",
+    "makemytrip": "Travel", "goibibo": "Travel", "airlines": "Travel", "indigo": "Travel",
+    "hotel": "Travel", "oyo": "Travel",
+    "mutual fund": "Investments", "sip": "Investments", "zerodha": "Investments",
+    "groww": "Investments", "nps": "Investments",
+    "salary": "Income", "interest": "Income", "refund": "Income", "cashback": "Income",
+    "atm": "Cash", "cash withdrawal": "Cash",
+    "fee": "Fees & Charges", "charge": "Fees & Charges", "gst": "Fees & Charges",
+    "upi": "Transfers", "neft": "Transfers", "imps": "Transfers", "transfer": "Transfers",
+}
+
+
+# payment-rail / noise tokens to strip when deriving a stable merchant signature
+_MERCHANT_STOP = {
+    # rails & generic noise
+    "upi", "neft", "imps", "ach", "ecs", "rtgs", "pos", "atm", "inb", "mb", "ib", "nb",
+    "trf", "txn", "ref", "debit", "credit", "pur", "pmt", "payment", "bil", "pay",
+    "to", "from", "via", "bank", "india", "ltd", "pvt", "limited", "the", "and", "for",
+    # bank short-names (often the trailing token in UPI strings)
+    "icici", "hdfc", "sbi", "axis", "kotak", "yesbank", "yes", "pnb", "bob", "baroda",
+    "idfc", "idbi", "indusind", "rbl", "federal", "canara", "union", "boi", "iob", "uco",
+    "citi", "hsbc", "dbs", "scb", "standard", "chartered", "kvb", "dcb", "bandhan", "ippb",
+}
+
+
+def extract_merchant(description):
+    """Pull the human merchant name out of a messy description.
+    UPI strings are structured as UPI/<MERCHANT>/<vpa>/<Payment xx>/<BANK>/<ref>/<IBL...>,
+    so the merchant is the first field after 'UPI' that isn't a VPA handle or a number."""
+    import re as _re
+    d = (description or "").strip()
+    if not d:
+        return ""
+    parts = [p.strip() for p in _re.split(r"[\/\-|]", d) if p.strip()]
+    if not parts:
+        return d
+    if parts[0].lower().startswith("upi") and len(parts) >= 2:
+        for cand in parts[1:]:
+            c = cand.strip()
+            if "@" in c or c.replace(" ", "").isdigit():   # VPA handle or pure number
+                continue
+            if c.lower() in ("payment", "pay", "paytm"):
+                continue
+            return c
+    return parts[0]
+
+
+def _normalize(text):
+    import re as _re
+    d = _re.sub(r"[^a-z0-9]+", " ", (text or "").lower())
+    toks = []
+    for t in d.split():
+        if any(ch.isdigit() for ch in t):
+            continue
+        if len(t) <= 2 or t in _MERCHANT_STOP:
+            continue
+        toks.append(t)
+    return " ".join(toks[:3])
+
+
+def merchant_key(description):
+    """Stable merchant signature for learned-category lookup — parses the UPI merchant first."""
+    return _normalize(extract_merchant(description))
+
+
+def legacy_merchant_key(description):
+    """Old signature (whole description). Kept so category edits saved before the
+    merchant-extraction upgrade still match."""
+    return _normalize(description)
+
+
+def hard_rule(description, direction=None):
+    """Authoritative deterministic rules (custom directives + investments + income).
+    These OVERRIDE learned rules, so 'astro -> Astrology' / '/Sef -> Self Transfer' always win."""
+    d = (description or "").lower()
+    # Credit-card bill payment first — a CC BillPay may also look like a self payment,
+    # but it IS a real spend, so it must win over the self-transfer rule.
+    if _CC_RE.search(d):
+        return "Credit Card"
+    if _SELF_RE.search(d):
+        return "Self Transfer"
+    if _FIRSTCLUB_RE.search(d):
+        return "Groceries"
+    if _LICIOUS_RE.search(d):
+        return "Food-Meat"
+    if _ASTRO_RE.search(d):
+        return "Astrology"
+    if _KRISHN_RE.search(d):
+        return "Food & Dining"
+    if _INVEST_RE.search(d):      # MF/SIP debit may also contain UPI/ACH/bank tokens
+        return "Investments"
+    if direction == "credit" and ("salary" in d or "interest" in d or "refund" in d or "cashback" in d):
+        return "Income"
+    return None
+
+
+def keyword_rule(description):
+    d = (description or "").lower()
+    for kw, cat in RULES.items():
+        if kw in d:
+            return cat
+    return None
+
+
+def categorize_rule(description, direction=None):
+    return hard_rule(description, direction) or keyword_rule(description)
+
+
+def categorize_llm(descriptions):
+    """descriptions: list of unique strings. Returns {description: category}."""
+    if not descriptions or not have_llm():
+        return {}
+    system = (
+        "You categorize bank/card transaction descriptions into exactly one category. "
+        "Return ONLY a JSON object mapping each input description to one category from this list: "
+        + ", ".join(CATEGORIES) + ". Use 'Other' if unsure. "
+        "Mutual funds, SIPs, ELSS, NPS, demat/brokerage buys are 'Investments' (money saved, not spent)."
+    )
+    user = "Categorize these transaction descriptions:\n" + "\n".join(
+        f"- {d}" for d in descriptions
+    )
+    result = complete_json(system, user)
+    if not isinstance(result, dict):
+        return {}
+    # normalize to known categories
+    clean = {}
+    for k, v in result.items():
+        clean[k] = v if v in CATEGORIES else "Other"
+    return clean
+
+
+def recategorize_rules_only(txns, learned=None):
+    """Apply learned + keyword/custom rules ONLY (no LLM, free). Returns {id: new_category}
+    for transactions whose category should change. Unmatched ones are left untouched, so
+    existing LLM/manual categories are preserved. Safe to run on every app load."""
+    learned = learned or {}
+    changes = {}
+    for t in txns:
+        if "id" not in t:
+            continue
+        desc = t.get("description", "")
+        new = (hard_rule(desc, t.get("direction"))      # authoritative directives win
+               or learned.get(merchant_key(desc))
+               or learned.get(legacy_merchant_key(desc))
+               or keyword_rule(desc))
+        if new and new != t.get("category"):
+            changes[int(t["id"])] = new
+    return changes
+
+
+def categorize_transactions(txns, learned=None):
+    """Set each txn's 'category'. Priority: your learned merchant rules -> keyword rules -> LLM.
+    `learned` is a {merchant_key: category} map (from db.get_learned_map())."""
+    learned = learned or {}
+    unresolved = []
+    for t in txns:
+        desc = t.get("description", "")
+        cat = hard_rule(desc, t.get("direction"))    # authoritative directives win first
+        if cat:
+            t["category"] = cat
+            continue
+        k_new, k_old = merchant_key(desc), legacy_merchant_key(desc)
+        if k_new and k_new in learned:
+            t["category"] = learned[k_new]           # then your past correction
+            continue
+        if k_old and k_old in learned:               # edits saved before the upgrade
+            t["category"] = learned[k_old]
+            continue
+        cat = keyword_rule(desc)
+        if cat:
+            t["category"] = cat
+        else:
+            unresolved.append(t)
+
+    if unresolved:
+        # send the CLEAN merchant name to the LLM (e.g. "Astrotalk"), not the raw UPI blob
+        for t in unresolved:
+            t["_merch"] = extract_merchant(t.get("description", "")) or t.get("description", "")
+        uniq = sorted({t["_merch"] for t in unresolved})
+        mapping = categorize_llm(uniq)
+        for t in unresolved:
+            t["category"] = mapping.get(t["_merch"], "Other")
+            t.pop("_merch", None)
+    return txns
