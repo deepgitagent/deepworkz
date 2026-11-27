@@ -17,12 +17,26 @@ from .llm import complete_json, have_llm
 from .ingest import _hash, _iso_date
 
 
+# Known Indian bank transaction-alert senders. Merged with any BANK_SENDERS from .env,
+# so common banks are picked up out of the box.
+DEFAULT_BANK_SENDERS = [
+    "alerts@hdfcbank.bank.in", "alerts@hdfcbank.net",            # HDFC
+    "credit_cards@icicibank.com", "alerts@icicibank.com",        # ICICI
+    "noreply@icicibank.com", "noreply.credit@icicibank.com",
+    "alerts@axisbank.com", "cc.statements@axisbank.com",         # Axis
+    "statements@sbicard.com", "alerts@sbicard.com",              # SBI Card
+    "alerts@kotak.com",                                          # Kotak
+]
+
+
 def email_config():
+    user_senders = [s.strip() for s in os.environ.get("BANK_SENDERS", "").split(",") if s.strip()]
+    senders = list(dict.fromkeys([*user_senders, *DEFAULT_BANK_SENDERS]))  # user first, de-duped
     return {
         "host": os.environ.get("IMAP_HOST", "imap.mail.yahoo.com"),
         "email": os.environ.get("YAHOO_EMAIL") or os.environ.get("IMAP_EMAIL"),
         "password": os.environ.get("YAHOO_APP_PASSWORD") or os.environ.get("IMAP_PASSWORD"),
-        "senders": [s.strip() for s in os.environ.get("BANK_SENDERS", "").split(",") if s.strip()],
+        "senders": senders,
     }
 
 
