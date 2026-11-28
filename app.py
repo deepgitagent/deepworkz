@@ -20,48 +20,71 @@ from finance.llm import have_llm
 st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
 
 # ===================== LOGIN GATE (per-profile, isolated data) =====================
+_LOGO_SVG = """
+<div style="text-align:center; padding-top:5vh;">
+  <svg width="88" height="88" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#5b8def"/><stop offset="1" stop-color="#8a5cf6"/>
+      </linearGradient>
+    </defs>
+    <circle cx="50" cy="50" r="47" fill="url(#pg)"/>
+    <polygon points="50,20 58,50 50,44 42,50" fill="#ffffff"/>
+    <polygon points="50,80 42,50 50,56 58,50" fill="#cdd9f2"/>
+    <circle cx="50" cy="50" r="4.5" fill="#ffffff"/>
+  </svg>
+  <h1 style="margin:10px 0 0; font-size:2.3rem; font-weight:700; letter-spacing:0.5px;">PaisaPilot</h1>
+  <p style="color:#8a93a6; margin:4px 0 20px; font-size:1rem;">Your money, on autopilot.</p>
+</div>
+"""
+
+
 def _render_login():
-    st.title("🧭 PaisaPilot")
-    st.caption("Your money, on autopilot.")
-    profiles = auth.list_profiles()
+    mid = st.columns([1, 1.25, 1])[1]
+    with mid:
+        st.markdown(_LOGO_SVG, unsafe_allow_html=True)
+        profiles = auth.list_profiles()
 
-    if profiles:
-        st.subheader("Sign in")
-        slug = st.selectbox("Profile", list(profiles.keys()),
-                            format_func=lambda s: profiles[s]["name"], key="login_slug")
-        if not auth.has_pin(slug):
-            st.info("First sign-in for this profile — set a PIN.")
-            pin = st.text_input("Set a PIN", type="password", key="setpin")
-            if st.button("Set PIN & sign in", type="primary"):
-                if pin:
-                    auth.set_pin(slug, pin)
-                    st.session_state.profile = slug
-                    st.rerun()
+        if profiles:
+            with st.container(border=True):
+                st.markdown("#### Sign in")
+                slug = st.selectbox("Profile", list(profiles.keys()),
+                                    format_func=lambda s: profiles[s]["name"], key="login_slug")
+                if not auth.has_pin(slug):
+                    st.info("First sign-in for this profile — set a PIN.")
+                    pin = st.text_input("Set a PIN", type="password", key="setpin")
+                    if st.button("Set PIN & sign in", type="primary", use_container_width=True):
+                        if pin:
+                            auth.set_pin(slug, pin)
+                            st.session_state.profile = slug
+                            st.rerun()
+                        else:
+                            st.warning("Please enter a PIN.")
                 else:
-                    st.warning("Please enter a PIN.")
-        else:
-            pin = st.text_input("PIN", type="password", key="loginpin")
-            if st.button("Sign in", type="primary"):
-                if auth.verify(slug, pin):
-                    st.session_state.profile = slug
-                    st.rerun()
-                else:
-                    st.error("Wrong PIN.")
+                    pin = st.text_input("PIN", type="password", key="loginpin")
+                    if st.button("Sign in", type="primary", use_container_width=True):
+                        if auth.verify(slug, pin):
+                            st.session_state.profile = slug
+                            st.rerun()
+                        else:
+                            st.error("Wrong PIN.")
 
-    st.divider()
-    with st.expander("➕ Create a new profile", expanded=not profiles):
-        name = st.text_input("Name", key="newname")
-        newpin = st.text_input("Choose a PIN", type="password", key="newpin")
-        if st.button("Create profile & sign in", key="createbtn"):
-            if name and newpin:
-                new_slug = auth.create_profile(name, newpin)
-                if new_slug:
-                    st.session_state.profile = new_slug
-                    st.rerun()
-                else:
-                    st.error("A profile with that name already exists.")
-            else:
-                st.warning("Please enter both a name and a PIN.")
+        with st.container(border=True):
+            with st.expander("➕ Create a new profile", expanded=not profiles):
+                name = st.text_input("Name", key="newname", placeholder="e.g. Malini")
+                newpin = st.text_input("Choose a PIN", type="password", key="newpin")
+                if st.button("Create profile & sign in", key="createbtn", use_container_width=True):
+                    if name and newpin:
+                        new_slug = auth.create_profile(name, newpin)
+                        if new_slug:
+                            st.session_state.profile = new_slug
+                            st.rerun()
+                        else:
+                            st.error("A profile with that name already exists.")
+                    else:
+                        st.warning("Please enter both a name and a PIN.")
+        st.caption("<div style='text-align:center; color:#8a93a6;'>🔒 Each profile's data is private "
+                   "and stored only on this device.</div>", unsafe_allow_html=True)
 
 
 if "profile" not in st.session_state:
