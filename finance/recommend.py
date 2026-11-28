@@ -60,6 +60,21 @@ def monthly_summary(txns, budgets, fixed_expenses):
     }
 
 
+def answer_question(question, context):
+    """Answer a natural-language question about the user's finances, grounded in their data."""
+    if not have_llm():
+        return "Connect your ANTHROPIC_API_KEY to ask questions about your finances."
+    import json
+    system = (
+        "You are a helpful, concise personal-finance assistant. Answer the user's question using ONLY "
+        "the provided data (currency is INR, ₹). Be specific with numbers, keep it short (2-5 sentences "
+        "or a tight list). If the data doesn't contain the answer, say so plainly. Note: 'Credit Card "
+        "Payment' and 'Self Transfer' are excluded from spend; 'Invested' is savings, not spend."
+    )
+    user = f"Question: {question}\n\nMy financial data:\n{json.dumps(context, indent=2, default=str)}"
+    return complete_text(system, user, max_tokens=700) or "Sorry, I couldn't generate an answer."
+
+
 def _fixed_by_category(fixed_expenses):
     d = defaultdict(float)
     for f in (fixed_expenses or []):

@@ -462,3 +462,28 @@ with tab_reco:
                     db.set_budget(nxt, k, v)
                 db.set_budget(nxt, "__TOTAL__", sum(out["proposed_budget"].values()))
                 st.success(f"Applied to {nxt}.")
+
+    st.divider()
+    st.subheader("💬 Ask about your finances")
+    st.caption("e.g. “How much did I spend on food?” · “What's my biggest category?” · "
+               "“Am I over budget?” · “How does this month compare to last?”")
+    q = st.text_input("Your question", key="qa_input", label_visibility="collapsed",
+                      placeholder="Ask anything about your spending…")
+    if st.button("Ask", key="qa_btn") and q:
+        if not txns:
+            st.info("Import some transactions first.")
+        else:
+            summ = recommend.monthly_summary(txns, budgets, fixed)
+            trend = []
+            for m in sorted(db.available_months()):
+                ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
+                trend.append({"month": m, "spend": ms["total_spend"],
+                              "cash_in": ms["cash_in"], "invested": ms["invested"]})
+            compact = [{"date": t["txn_date"], "amount": t["amount"], "dir": t["direction"],
+                        "category": t["category"], "desc": (t["description"] or "")[:40]}
+                       for t in txns[:400]]
+            context = {"month": sel_month, "summary": summ, "fixed_expenses": fixed,
+                       "monthly_trend": trend, "transactions_this_month": compact}
+            with st.spinner("Thinking…"):
+                ans = recommend.answer_question(q, context)
+            st.markdown(ans)
