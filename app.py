@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from finance import db, ingest, recommend, recurring, email_sync, auth
+from finance import db, ingest, recommend, recurring, email_sync, auth, insights
 from finance.categorize import (
     CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
 )
@@ -128,6 +128,31 @@ tab_upload, tab_budget, tab_dash, tab_reco = st.tabs(
 
 # ===================== IMPORT =====================
 with tab_upload:
+    with st.expander("⚡ Quick add — type it in plain English", expanded=False):
+        st.caption("e.g. “₹500 lunch at Swiggy yesterday” · “paid 1200 to Pronto for cleaning” · "
+                   "“got 2000 refund from Amazon”")
+        nl = st.text_input("Describe the transaction", key="nl_add", label_visibility="collapsed",
+                           placeholder="₹500 lunch at Swiggy yesterday")
+        if st.button("Add transaction", key="nl_btn"):
+            if not have_llm():
+                st.warning("Needs ANTHROPIC_API_KEY to parse the text.")
+            elif nl:
+                try:
+                    t = ingest.parse_nl_transaction(nl, account="manual")
+                    if t:
+                        categorize_transactions([t], learned=db.get_learned_map())
+                        n = db.insert_transactions([t])
+                        if n:
+                            st.success(f"Added: {t['txn_date']} · ₹{t['amount']:,.0f} · "
+                                       f"{t['category']} · {t['description']}")
+                            st.rerun()
+                        else:
+                            st.info("Looks like a duplicate — already recorded.")
+                    else:
+                        st.error("Couldn't parse that — try including an amount and what it was for.")
+                except Exception as e:
+                    st.error(f"Parse failed: {e}")
+
     st.subheader("Import a statement")
     account = st.text_input("Account label (e.g. 'HDFC Savings', 'Amex Card')", value="")
     up = st.file_uploader("Upload statement (CSV, XLS, XLSX, or PDF)", type=["csv", "xls", "xlsx", "pdf"])
@@ -398,6 +423,18 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
+        # --- Month-end forecast (current month only) ---
+        fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget)
+        if fc:
+            msg = (f"📈 **Month-end forecast:** at this pace (day {fc['days_elapsed']}/"
+                   f"{fc['days_in_month']}), projected spend **₹{fc['projected']:,.0f}**")
+            if fc["over_budget"] is not None:
+                if fc["over_budget"] > 0:
+                    msg += f" — :red[₹{fc['over_budget']:,.0f} over budget]"
+                else:
+                    msg += f" — :green[₹{-fc['over_budget']:,.0f} under budget]"
+            st.markdown(msg)
+
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:
             st.markdown("**Spend by category**")
@@ -424,6 +461,29 @@ with tab_dash:
         if len(trend) > 1:
             st.markdown("**Month-on-month**")
             st.line_chart(pd.DataFrame(trend).set_index("month"))
+
+        # --- Unusual-spend alerts ---
+        flags = insights.unusual_transactions(db.get_transactions(), sel_month)
+        if flags:
+            with st.expander(f"⚠️ Unusual transactions this month ({len(flags)})", expanded=False):
+                for f in flags:
+                    st.write(f"• {f['date']} — ₹{f['amount']:,.0f} · {f['category']} · "
+                             f"{f['description']} — _{f['reason']}_")
+
+        # --- AI narrative insight (on demand) ---
+        st.divider()
+        if st.button("✨ Generate AI insight for this month"):
+            trend_full = []
+            for m in sorted(db.available_months()):
+                ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
+                trend_full.append({"month": m, "spend": ms["total_spend"],
+                                   "cash_in": ms["cash_in"], "invested": ms["invested"]})
+            with st.spinner("Analyzing…"):
+                note = insights.narrative_insight(summary, trend_full)
+            if note:
+                st.markdown(note)
+            else:
+                st.info("Connect ANTHROPIC_API_KEY for AI insights.")
 
 # ===================== RECOMMENDATIONS =====================
 with tab_reco:

@@ -148,6 +148,36 @@ def _to_float(v):
         return None
 
 
+def parse_nl_transaction(text, account=None):
+    """Parse a plain-English note like '₹500 lunch at Swiggy yesterday' into a transaction dict."""
+    if not have_llm():
+        raise RuntimeError("Natural-language entry needs ANTHROPIC_API_KEY.")
+    from datetime import date as _date
+    system = (
+        f"Parse this plain-English money note into a transaction. Today is {_date.today().isoformat()}. "
+        "Resolve relative dates (yesterday, last Friday). Return ONLY JSON: "
+        "{\"date\":\"YYYY-MM-DD\",\"amount\":<positive number>,\"direction\":\"debit\"|\"credit\","
+        "\"description\":\"<merchant/what>\"}. Default direction is debit (money spent) unless it's clearly income."
+    )
+    r = complete_json(system, text)
+    if not isinstance(r, dict):
+        return None
+    try:
+        d = _iso_date(r["date"]) or _date.today().isoformat()
+        amt = abs(float(r["amount"]))
+        direction = "credit" if str(r.get("direction", "")).lower().startswith("cred") else "debit"
+        desc = str(r["description"]).strip()
+        if not desc or amt == 0:
+            return None
+        return {
+            "txn_date": d, "amount": amt, "direction": direction, "description": desc,
+            "account": account, "source_file": "manual",
+            "dedup_hash": _hash(d, amt, direction, desc, account),
+        }
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
 def extract_pdf_text(file_like):
     import pdfplumber
     text = []
