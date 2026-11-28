@@ -4,17 +4,26 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 
-DB_PATH = os.environ.get(
-    "FINANCE_DB",
-    os.path.join(os.path.dirname(os.path.dirname(__file__)), "finance.db"),
-)
+_DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(__file__)), "finance.db")
+_ACTIVE_DB = None  # set per-session via set_active_db() to pick a profile's database
+
+
+def set_active_db(path):
+    """Point all DB operations at a specific file (one per profile, for isolation)."""
+    global _ACTIVE_DB
+    _ACTIVE_DB = path
+
+
+def _db_path():
+    return _ACTIVE_DB or os.environ.get("FINANCE_DB", _DEFAULT_DB)
+
 
 TOTAL_KEY = "__TOTAL__"  # special "category" used for the overall monthly budget
 
 
 @contextmanager
 def _conn():
-    c = sqlite3.connect(DB_PATH)
+    c = sqlite3.connect(_db_path())
     c.row_factory = sqlite3.Row
     try:
         yield c

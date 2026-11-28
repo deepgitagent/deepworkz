@@ -2,6 +2,7 @@
 .env
 *.db
 finance.db
+profiles.json
 
 # Python
 .venv/

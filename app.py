@@ -11,23 +11,73 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from finance import db, ingest, recommend, recurring, email_sync
+from finance import db, ingest, recommend, recurring, email_sync, auth
 from finance.categorize import (
     CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
 )
 from finance.llm import have_llm
 
+st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
+
+# ===================== LOGIN GATE (per-profile, isolated data) =====================
+def _render_login():
+    st.title("🧭 PaisaPilot")
+    st.caption("Your money, on autopilot.")
+    profiles = auth.list_profiles()
+    choices = ["➕ Create new profile"] + [f"{p['name']}" for p in profiles.values()]
+    slugs = [None] + list(profiles.keys())
+    pick = st.selectbox("Who's signing in?", range(len(choices)), format_func=lambda i: choices[i])
+    slug = slugs[pick]
+
+    if slug is None:  # create new
+        name = st.text_input("Your name")
+        pin = st.text_input("Choose a PIN", type="password")
+        if st.button("Create profile & sign in", type="primary") and name and pin:
+            new_slug = auth.create_profile(name, pin)
+            if new_slug:
+                st.session_state.profile = new_slug
+                st.rerun()
+            else:
+                st.error("That profile already exists — pick it from the list instead.")
+    elif not auth.has_pin(slug):  # first login for an existing (bootstrapped) profile
+        st.info("First sign-in — set a PIN to protect this profile.")
+        pin = st.text_input("Set a PIN", type="password")
+        if st.button("Set PIN & sign in", type="primary") and pin:
+            auth.set_pin(slug, pin)
+            st.session_state.profile = slug
+            st.rerun()
+    else:
+        pin = st.text_input("PIN", type="password")
+        if st.button("Sign in", type="primary"):
+            if auth.verify(slug, pin):
+                st.session_state.profile = slug
+                st.rerun()
+            else:
+                st.error("Wrong PIN.")
+
+
+if "profile" not in st.session_state:
+    _render_login()
+    st.stop()
+
+# Point the database at the signed-in profile's own file (full data isolation)
+_profile = st.session_state.profile
+db.set_active_db(auth.db_path_for(_profile))
 db.init_db()
 
-# Auto-apply the latest rule-based + learned categories on every load (free, no LLM),
-# so the dashboard always reflects current rules without needing a manual re-categorize.
+# Auto-apply the latest rule-based + learned categories on every load (free, no LLM).
 _changes = recategorize_rules_only(db.get_transactions(), db.get_learned_map())
 if _changes:
     db.set_categories_bulk(_changes)
 
-st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
 st.title("🧭 PaisaPilot")
 st.caption("Your money, on autopilot.")
+_pname = auth.list_profiles().get(_profile, {}).get("name", _profile)
+_sb1, _sb2 = st.sidebar.columns([2, 1])
+_sb1.caption(f"👤 {_pname}")
+if _sb2.button("Logout"):
+    del st.session_state["profile"]
+    st.rerun()
 
 # ---- month selector (sidebar) ----
 def _next_month(ym):
