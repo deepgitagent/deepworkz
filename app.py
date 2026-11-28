@@ -24,36 +24,44 @@ def _render_login():
     st.title("🧭 PaisaPilot")
     st.caption("Your money, on autopilot.")
     profiles = auth.list_profiles()
-    choices = ["➕ Create new profile"] + [f"{p['name']}" for p in profiles.values()]
-    slugs = [None] + list(profiles.keys())
-    pick = st.selectbox("Who's signing in?", range(len(choices)), format_func=lambda i: choices[i])
-    slug = slugs[pick]
 
-    if slug is None:  # create new
-        name = st.text_input("Your name")
-        pin = st.text_input("Choose a PIN", type="password")
-        if st.button("Create profile & sign in", type="primary") and name and pin:
-            new_slug = auth.create_profile(name, pin)
-            if new_slug:
-                st.session_state.profile = new_slug
-                st.rerun()
+    if profiles:
+        st.subheader("Sign in")
+        slug = st.selectbox("Profile", list(profiles.keys()),
+                            format_func=lambda s: profiles[s]["name"], key="login_slug")
+        if not auth.has_pin(slug):
+            st.info("First sign-in for this profile — set a PIN.")
+            pin = st.text_input("Set a PIN", type="password", key="setpin")
+            if st.button("Set PIN & sign in", type="primary"):
+                if pin:
+                    auth.set_pin(slug, pin)
+                    st.session_state.profile = slug
+                    st.rerun()
+                else:
+                    st.warning("Please enter a PIN.")
+        else:
+            pin = st.text_input("PIN", type="password", key="loginpin")
+            if st.button("Sign in", type="primary"):
+                if auth.verify(slug, pin):
+                    st.session_state.profile = slug
+                    st.rerun()
+                else:
+                    st.error("Wrong PIN.")
+
+    st.divider()
+    with st.expander("➕ Create a new profile", expanded=not profiles):
+        name = st.text_input("Name", key="newname")
+        newpin = st.text_input("Choose a PIN", type="password", key="newpin")
+        if st.button("Create profile & sign in", key="createbtn"):
+            if name and newpin:
+                new_slug = auth.create_profile(name, newpin)
+                if new_slug:
+                    st.session_state.profile = new_slug
+                    st.rerun()
+                else:
+                    st.error("A profile with that name already exists.")
             else:
-                st.error("That profile already exists — pick it from the list instead.")
-    elif not auth.has_pin(slug):  # first login for an existing (bootstrapped) profile
-        st.info("First sign-in — set a PIN to protect this profile.")
-        pin = st.text_input("Set a PIN", type="password")
-        if st.button("Set PIN & sign in", type="primary") and pin:
-            auth.set_pin(slug, pin)
-            st.session_state.profile = slug
-            st.rerun()
-    else:
-        pin = st.text_input("PIN", type="password")
-        if st.button("Sign in", type="primary"):
-            if auth.verify(slug, pin):
-                st.session_state.profile = slug
-                st.rerun()
-            else:
-                st.error("Wrong PIN.")
+                st.warning("Please enter both a name and a PIN.")
 
 
 if "profile" not in st.session_state:
