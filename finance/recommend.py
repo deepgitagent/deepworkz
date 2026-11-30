@@ -72,7 +72,7 @@ def answer_question(question, context):
         "Payment' and 'Self Transfer' are excluded from spend; 'Invested' is savings, not spend."
     )
     user = f"Question: {question}\n\nMy financial data:\n{json.dumps(context, indent=2, default=str)}"
-    return complete_text(system, user, max_tokens=700) or "Sorry, I couldn't generate an answer."
+    return complete_text(system, user, max_tokens=1200) or "Sorry, I couldn't generate an answer."
 
 
 def _fixed_by_category(fixed_expenses):
