@@ -39,7 +39,7 @@ def narrative_insight(summary, trend):
         "areas, and one actionable tip. Currency is INR (₹). Be specific with numbers; no fluff."
     )
     user = json.dumps({"this_month": summary, "monthly_trend": trend}, default=str)
-    return complete_text(system, user, max_tokens=400)
+    return complete_text(system, user, max_tokens=1000)
 
 
 def unusual_transactions(all_txns, month, min_history=5):
