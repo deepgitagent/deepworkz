@@ -244,6 +244,8 @@ def recategorize_rules_only(txns, learned=None):
     for t in txns:
         if "id" not in t:
             continue
+        if t.get("manual"):
+            continue  # user manually set this category — never auto-overwrite it
         desc = t.get("description", "")
         new = (hard_rule(desc, t.get("direction"))      # authoritative directives win
                or learned.get(merchant_key(desc))

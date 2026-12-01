@@ -83,6 +83,12 @@ def init_db():
             );
             """
         )
+        # migration: per-transaction manual-override flag (locks manual category edits)
+        try:
+            c.execute("ALTER TABLE transactions ADD COLUMN manual INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # column already exists
+
         # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
         c.execute("UPDATE transactions   SET category='Miscellaneous' WHERE category='Other'")
         c.execute("UPDATE fixed_expenses SET category='Miscellaneous' WHERE category='Other'")
@@ -137,10 +143,14 @@ def update_category(txn_id, category):
         c.execute("UPDATE transactions SET category=? WHERE id=?", (category, txn_id))
 
 
-def set_categories_bulk(id_to_cat):
+def set_categories_bulk(id_to_cat, manual=False):
+    """Set categories for transactions. If manual=True, lock them so auto-recategorize won't overwrite."""
     with _conn() as c:
         for tid, cat in id_to_cat.items():
-            c.execute("UPDATE transactions SET category=? WHERE id=?", (cat, tid))
+            if manual:
+                c.execute("UPDATE transactions SET category=?, manual=1 WHERE id=?", (cat, tid))
+            else:
+                c.execute("UPDATE transactions SET category=? WHERE id=?", (cat, tid))
 
 
 def available_months():

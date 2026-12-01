@@ -288,6 +288,16 @@ with tab_upload:
             st.info("No transactions to re-categorize yet.")
 
     st.caption(f"Transactions in **{sel_month}**")
+    with st.expander("➕ Add a new category"):
+        nc = st.text_input("New category name", key="newcat", placeholder="e.g. Gifts, Fitness, Donations")
+        if st.button("Add category", key="addcat"):
+            if nc and nc.strip():
+                db.add_custom_category(nc.strip())
+                st.success(f"Added category '{nc.strip()}'. You can now assign it below.")
+                st.rerun()
+            else:
+                st.warning("Enter a category name.")
+
     rows = db.get_transactions(month=sel_month)
     if rows:
         edf = pd.DataFrame(rows)[["id", "txn_date", "description", "amount", "direction", "category", "account"]]
@@ -299,16 +309,26 @@ with tab_upload:
             key="txn_editor",
         )
         if st.button("Save category edits"):
-            db.set_categories_bulk({int(r.id): r.category for r in edited.itertuples()})
-            # learn merchant -> category from each correction (skip the unknown default)
-            learned_n = 0
-            for r in edited.itertuples():
-                if r.category and r.category != "Miscellaneous":
-                    key = merchant_key(r.description)
-                    if key:
-                        db.set_learned(key, r.category)
-                        learned_n += 1
-            st.success(f"Saved. Learned {learned_n} merchant rules — they'll auto-apply on future imports.")
+            orig = {int(t["id"]): t["category"] for t in rows}
+            changed = {int(r.id): r.category for r in edited.itertuples()
+                       if orig.get(int(r.id)) != r.category}
+            if changed:
+                # lock manual edits so auto-recategorize never overwrites them
+                db.set_categories_bulk(changed, manual=True)
+                # also learn merchant -> category where a merchant signature exists
+                learned_n = 0
+                for tid, cat in changed.items():
+                    if cat and cat != "Miscellaneous":
+                        desc = orig and next((t["description"] for t in rows if int(t["id"]) == tid), "")
+                        key = merchant_key(desc)
+                        if key:
+                            db.set_learned(key, cat)
+                            learned_n += 1
+                st.success(f"Saved {len(changed)} edit(s) — locked so they won't revert. "
+                           f"Learned {learned_n} merchant rule(s) for future imports.")
+                st.rerun()
+            else:
+                st.info("No changes to save.")
         st.caption(f"📚 {db.learned_count()} learned merchant rules so far.")
     else:
         st.info("No transactions for this month yet. Import a statement above.")
