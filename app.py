@@ -165,8 +165,6 @@ with tab_upload:
     is_pdf = bool(up) and up.name.lower().endswith(".pdf")
 
     if up and not is_pdf:
-        st.caption("The real transaction-table header is auto-detected (bank summary rows are skipped). "
-                   "If detection misses, set a manual skip below.")
         skiprows = st.number_input(
             "Manual: header rows to skip (only if auto-detect gets it wrong)",
             min_value=0, max_value=50, value=0, step=1,
@@ -177,51 +175,69 @@ with tab_upload:
             st.error(f"Couldn't read the file: {e}")
             st.stop()
         df = df.dropna(axis=1, how="all")  # drop fully-empty columns
-        st.write("Detected table (first 15 rows):")
-        st.dataframe(df.head(15), use_container_width=True)
         cols = list(df.columns)
 
-        # remember the column mapping per statement format (signature of its columns)
         import hashlib
         sig = hashlib.sha1("||".join(map(str, cols)).encode()).hexdigest()
-        saved = db.get_import_mapping(sig) or {}
-        if saved:
-            st.caption("✅ Column mapping remembered from a previous import of this statement format.")
+        saved = db.get_import_mapping(sig)
 
-        def _idx(val, default=0):
-            return cols.index(val) if val in cols else default
-
-        c1, c2 = st.columns(2)
-        date_col = c1.selectbox("Date column", cols, index=_idx(saved.get("date_col")))
-        desc_col = c2.selectbox("Description column", cols,
-                                index=_idx(saved.get("desc_col"), min(1, len(cols) - 1)))
-        mode_opts = ["Single signed column", "Separate debit / credit columns"]
-        mode_idx = 0 if saved.get("amount_mode") == "signed" else (1 if saved.get("amount_mode") == "split" else 0)
-        mode = st.radio("Amount format", mode_opts, index=mode_idx)
-        mapping = {"date_col": date_col, "desc_col": desc_col}
-        if mode == "Single signed column":
-            mapping["amount_mode"] = "signed"
-            mapping["amount_col"] = st.selectbox("Amount column", cols, index=_idx(saved.get("amount_col")))
-            mapping["expense_is_negative"] = st.checkbox(
-                "Expenses are negative numbers", value=saved.get("expense_is_negative", True))
-        else:
-            mapping["amount_mode"] = "split"
-            mapping["debit_col"] = st.selectbox("Debit (money out) column", cols,
-                                                index=_idx(saved.get("debit_col")))
-            mapping["credit_col"] = st.selectbox("Credit (money in) column", cols,
-                                                 index=_idx(saved.get("credit_col")))
-
-        if st.button("Parse & import CSV", type="primary"):
+        def _do_import(mapping):
             txns, skipped = ingest.normalize_csv(df, mapping, account=account or None, source_file=up.name)
             if not txns:
                 st.error("No valid rows parsed. Check your column mapping.")
+                return
+            db.save_import_mapping(sig, mapping)   # remember for next time
+            with st.spinner("Categorizing…"):
+                categorize_transactions(txns, learned=db.get_learned_map())
+            inserted = db.insert_transactions(txns)
+            st.success(f"Imported {inserted} new transactions "
+                       f"({len(txns) - inserted} duplicates, {skipped} skipped).")
+
+        def _mapping_ui(s):
+            s = s or {}
+
+            def _idx(val, default=0):
+                return cols.index(val) if val in cols else default
+
+            c1, c2 = st.columns(2)
+            date_col = c1.selectbox("Date column", cols, index=_idx(s.get("date_col")), key=f"mp_date_{sig}")
+            desc_col = c2.selectbox("Description column", cols,
+                                    index=_idx(s.get("desc_col"), min(1, len(cols) - 1)), key=f"mp_desc_{sig}")
+            mode_opts = ["Single signed column", "Separate debit / credit columns"]
+            mode_idx = 0 if s.get("amount_mode") == "signed" else (1 if s.get("amount_mode") == "split" else 0)
+            mode = st.radio("Amount format", mode_opts, index=mode_idx, key=f"mp_mode_{sig}")
+            m = {"date_col": date_col, "desc_col": desc_col}
+            if mode == "Single signed column":
+                m["amount_mode"] = "signed"
+                m["amount_col"] = st.selectbox("Amount column", cols, index=_idx(s.get("amount_col")), key=f"mp_amt_{sig}")
+                m["expense_is_negative"] = st.checkbox("Expenses are negative numbers",
+                                                       value=s.get("expense_is_negative", True), key=f"mp_neg_{sig}")
             else:
-                db.save_import_mapping(sig, mapping)   # remember for next time
-                with st.spinner("Categorizing…"):
-                    categorize_transactions(txns, learned=db.get_learned_map())
-                inserted = db.insert_transactions(txns)
-                st.success(f"Imported {inserted} new transactions "
-                           f"({len(txns) - inserted} duplicates, {skipped} skipped).")
+                m["amount_mode"] = "split"
+                m["debit_col"] = st.selectbox("Debit (money out) column", cols, index=_idx(s.get("debit_col")), key=f"mp_deb_{sig}")
+                m["credit_col"] = st.selectbox("Credit (money in) column", cols, index=_idx(s.get("credit_col")), key=f"mp_cred_{sig}")
+            return m
+
+        auto_key = f"autoimp::{up.name}::{sig}"
+        if saved and not st.session_state.get(auto_key):
+            # Recognized format — import automatically, no manual step needed
+            st.session_state[auto_key] = True
+            st.success("✅ Recognized this statement format — imported automatically with your saved column mapping.")
+            _do_import(saved)
+            with st.expander("Preview / adjust column mapping (optional)"):
+                st.dataframe(df.head(10), use_container_width=True)
+                m = _mapping_ui(saved)
+                if st.button("Re-import with this mapping"):
+                    _do_import(m)
+        else:
+            # First time for this format (or already auto-imported) — show the mapping once
+            st.caption("The transaction-table header is auto-detected (bank summary rows skipped). "
+                       "Map the columns once — it'll be remembered for next time.")
+            st.write("Detected table (first 15 rows):")
+            st.dataframe(df.head(15), use_container_width=True)
+            m = _mapping_ui(saved or {})
+            if st.button("Parse & import CSV", type="primary"):
+                _do_import(m)
 
     elif is_pdf:
         if not have_llm():
