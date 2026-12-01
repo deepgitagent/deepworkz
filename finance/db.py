@@ -76,6 +76,11 @@ def init_db():
                 mapping    TEXT NOT NULL,         -- JSON of the column mapping
                 updated_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS custom_categories (
+                name       TEXT PRIMARY KEY,      -- LLM-created or user-added category
+                created_at TEXT
+            );
             """
         )
         # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
@@ -263,3 +268,18 @@ def get_import_mapping(signature):
     with _conn() as c:
         r = c.execute("SELECT mapping FROM import_mappings WHERE signature=?", (signature,)).fetchone()
     return json.loads(r["mapping"]) if r else None
+
+
+# ---------- custom (LLM/user-created) categories ----------
+def add_custom_category(name):
+    name = (name or "").strip()
+    if not name:
+        return
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO custom_categories (name, created_at) VALUES (?,?)",
+                  (name, datetime.utcnow().isoformat()))
+
+
+def get_custom_categories():
+    with _conn() as c:
+        return [r["name"] for r in c.execute("SELECT name FROM custom_categories ORDER BY name").fetchall()]

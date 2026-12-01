@@ -176,26 +176,62 @@ def categorize_rule(description, direction=None):
     return hard_rule(description, direction) or keyword_rule(description)
 
 
+def effective_categories():
+    """Base categories plus any custom ones created for the active profile."""
+    out = list(CATEGORIES)
+    try:
+        from . import db
+        for c in db.get_custom_categories():
+            if c not in out:
+                out.append(c)
+    except Exception:
+        pass
+    return out
+
+
+def _valid_new_category(name):
+    """Guard against junk: a new category must be a short, clean, 1-3 word name."""
+    name = (name or "").strip()
+    return (2 <= len(name) <= 24
+            and bool(re.match(r"^[A-Za-z][A-Za-z0-9 &/\-]{1,23}$", name))
+            and name.lower() != "miscellaneous")
+
+
 def categorize_llm(descriptions):
-    """descriptions: list of unique strings. Returns {description: category}."""
+    """descriptions: list of unique strings. Returns {description: category}.
+    The model may CREATE a new short category when none of the existing ones fit."""
     if not descriptions or not have_llm():
         return {}
+    cats = effective_categories()
     system = (
-        "You categorize bank/card transaction descriptions into exactly one category. "
-        "Return ONLY a JSON object mapping each input description to one category from this list: "
-        + ", ".join(CATEGORIES) + ". Use 'Other' if unsure. "
-        "Mutual funds, SIPs, ELSS, NPS, demat/brokerage buys are 'Investments' (money saved, not spent)."
+        "You categorize bank/card transaction descriptions. Return ONLY a JSON object mapping each "
+        "input description to one category. Prefer a category from this list: " + ", ".join(cats) + ". "
+        "If none fits well, you MAY create a NEW short category name (1-2 words, Title Case) that best "
+        "describes the spend — and reuse that same name for similar items. Only use 'Miscellaneous' when "
+        "the spend is genuinely unclear. Mutual funds, SIPs, ELSS, NPS, demat/brokerage buys are "
+        "'Investments' (money saved, not spent)."
     )
-    user = "Categorize these transaction descriptions:\n" + "\n".join(
-        f"- {d}" for d in descriptions
-    )
+    user = "Categorize these transaction descriptions:\n" + "\n".join(f"- {d}" for d in descriptions)
     result = complete_json(system, user)
     if not isinstance(result, dict):
         return {}
-    # normalize to known categories
+
+    try:
+        from . import db
+    except Exception:
+        db = None
+    known = set(cats)
     clean = {}
     for k, v in result.items():
-        clean[k] = v if v in CATEGORIES else "Miscellaneous"
+        v = (v or "Miscellaneous").strip()
+        if v not in known:
+            if _valid_new_category(v):
+                if db:
+                    db.add_custom_category(v)      # persist the new category
+                known.add(v)
+            else:
+                v = "Miscellaneous"
+        clean[k] = v
     return clean
 
 

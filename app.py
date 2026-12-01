@@ -14,6 +14,7 @@ load_dotenv()
 from finance import db, ingest, recommend, recurring, email_sync, auth, insights
 from finance.categorize import (
     CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
+    effective_categories,
 )
 from finance.llm import have_llm
 
@@ -100,6 +101,9 @@ db.init_db()
 _changes = recategorize_rules_only(db.get_transactions(), db.get_learned_map())
 if _changes:
     db.set_categories_bulk(_changes)
+
+# Use the dynamic category list (base + any LLM/user-created categories) across the UI.
+CATEGORIES = effective_categories()
 
 st.title("🧭 PaisaPilot")
 st.caption("Your money, on autopilot.")
