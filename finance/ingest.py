@@ -153,17 +153,24 @@ def parse_nl_transaction(text, account=None):
     if not have_llm():
         raise RuntimeError("Natural-language entry needs ANTHROPIC_API_KEY.")
     from datetime import date as _date
+    import re as _re
+    today = _date.today().isoformat()
     system = (
-        f"Parse this plain-English money note into a transaction. Today is {_date.today().isoformat()}. "
-        "Resolve relative dates (yesterday, last Friday). Return ONLY JSON: "
-        "{\"date\":\"YYYY-MM-DD\",\"amount\":<positive number>,\"direction\":\"debit\"|\"credit\","
-        "\"description\":\"<merchant/what>\"}. Default direction is debit (money spent) unless it's clearly income."
+        f"Parse this plain-English money note into a transaction. Today is {today}. "
+        "If the note mentions a date (relative like 'yesterday' or absolute), resolve it; OTHERWISE use "
+        "today's date. Return ONLY JSON: {\"date\":\"YYYY-MM-DD\",\"amount\":<positive number>,"
+        "\"direction\":\"debit\"|\"credit\",\"description\":\"<merchant/what>\"}. "
+        "Default direction is debit (money spent) unless it's clearly income."
     )
     r = complete_json(system, text)
     if not isinstance(r, dict):
         return None
+    # only trust the model's date if the note actually mentions one; otherwise use today
+    _mentions_date = bool(_re.search(
+        r"\b(yesterday|today|tomorrow|last|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b"
+        r"|\d{1,2}[/\-]\d{1,2}", text, _re.I))
     try:
-        d = _iso_date(r["date"]) or _date.today().isoformat()
+        d = (_iso_date(r["date"]) if (_mentions_date and r.get("date")) else today) or today
         amt = abs(float(r["amount"]))
         direction = "credit" if str(r.get("direction", "")).lower().startswith("cred") else "debit"
         desc = str(r["description"]).strip()
