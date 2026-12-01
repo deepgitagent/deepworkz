@@ -155,7 +155,8 @@ with tab_upload:
 
     st.subheader("Import a statement")
     account = st.text_input("Account label (e.g. 'HDFC Savings', 'Amex Card')", value="")
-    up = st.file_uploader("Upload statement (CSV, XLS, XLSX, or PDF)", type=["csv", "xls", "xlsx", "pdf"])
+    up = st.file_uploader("Drag & drop your statement here, or browse (CSV, XLS, XLSX, or PDF)",
+                          type=["csv", "xls", "xlsx", "pdf"])
 
     is_pdf = bool(up) and up.name.lower().endswith(".pdf")
 
@@ -175,25 +176,43 @@ with tab_upload:
         st.write("Detected table (first 15 rows):")
         st.dataframe(df.head(15), use_container_width=True)
         cols = list(df.columns)
+
+        # remember the column mapping per statement format (signature of its columns)
+        import hashlib
+        sig = hashlib.sha1("||".join(map(str, cols)).encode()).hexdigest()
+        saved = db.get_import_mapping(sig) or {}
+        if saved:
+            st.caption("✅ Column mapping remembered from a previous import of this statement format.")
+
+        def _idx(val, default=0):
+            return cols.index(val) if val in cols else default
+
         c1, c2 = st.columns(2)
-        date_col = c1.selectbox("Date column", cols)
-        desc_col = c2.selectbox("Description column", cols, index=min(1, len(cols) - 1))
-        mode = st.radio("Amount format", ["Single signed column", "Separate debit / credit columns"])
+        date_col = c1.selectbox("Date column", cols, index=_idx(saved.get("date_col")))
+        desc_col = c2.selectbox("Description column", cols,
+                                index=_idx(saved.get("desc_col"), min(1, len(cols) - 1)))
+        mode_opts = ["Single signed column", "Separate debit / credit columns"]
+        mode_idx = 0 if saved.get("amount_mode") == "signed" else (1 if saved.get("amount_mode") == "split" else 0)
+        mode = st.radio("Amount format", mode_opts, index=mode_idx)
         mapping = {"date_col": date_col, "desc_col": desc_col}
         if mode == "Single signed column":
             mapping["amount_mode"] = "signed"
-            mapping["amount_col"] = st.selectbox("Amount column", cols)
-            mapping["expense_is_negative"] = st.checkbox("Expenses are negative numbers", value=True)
+            mapping["amount_col"] = st.selectbox("Amount column", cols, index=_idx(saved.get("amount_col")))
+            mapping["expense_is_negative"] = st.checkbox(
+                "Expenses are negative numbers", value=saved.get("expense_is_negative", True))
         else:
             mapping["amount_mode"] = "split"
-            mapping["debit_col"] = st.selectbox("Debit (money out) column", cols)
-            mapping["credit_col"] = st.selectbox("Credit (money in) column", cols)
+            mapping["debit_col"] = st.selectbox("Debit (money out) column", cols,
+                                                index=_idx(saved.get("debit_col")))
+            mapping["credit_col"] = st.selectbox("Credit (money in) column", cols,
+                                                 index=_idx(saved.get("credit_col")))
 
         if st.button("Parse & import CSV", type="primary"):
             txns, skipped = ingest.normalize_csv(df, mapping, account=account or None, source_file=up.name)
             if not txns:
                 st.error("No valid rows parsed. Check your column mapping.")
             else:
+                db.save_import_mapping(sig, mapping)   # remember for next time
                 with st.spinner("Categorizing…"):
                     categorize_transactions(txns, learned=db.get_learned_map())
                 inserted = db.insert_transactions(txns)

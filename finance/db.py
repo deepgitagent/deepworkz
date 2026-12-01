@@ -70,6 +70,12 @@ def init_db():
                 category     TEXT NOT NULL,
                 updated_at   TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS import_mappings (
+                signature  TEXT PRIMARY KEY,      -- hash of the statement's column names
+                mapping    TEXT NOT NULL,         -- JSON of the column mapping
+                updated_at TEXT
+            );
             """
         )
         # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
@@ -239,3 +245,21 @@ def get_learned_map():
 def learned_count():
     with _conn() as c:
         return c.execute("SELECT COUNT(*) n FROM learned_categories").fetchone()["n"]
+
+
+# ---------- remembered statement-column mappings ----------
+def save_import_mapping(signature, mapping):
+    import json
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO import_mappings (signature, mapping, updated_at) VALUES (?,?,?)
+               ON CONFLICT(signature) DO UPDATE SET mapping=excluded.mapping, updated_at=excluded.updated_at""",
+            (signature, json.dumps(mapping), datetime.utcnow().isoformat()),
+        )
+
+
+def get_import_mapping(signature):
+    import json
+    with _conn() as c:
+        r = c.execute("SELECT mapping FROM import_mappings WHERE signature=?", (signature,)).fetchone()
+    return json.loads(r["mapping"]) if r else None
