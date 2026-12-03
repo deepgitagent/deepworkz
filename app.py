@@ -513,17 +513,15 @@ with tab_dash:
                       .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
             st.dataframe(styled, hide_index=True, use_container_width=True)
 
-        # month-on-month trend
-        all_months = db.available_months()
+        # month-on-month EXPENSES trend (spend only — excludes investments, self-transfers,
+        # card payments, and all income/credits)
         trend = []
-        for m in sorted(all_months):
-            mt = db.get_transactions(month=m)
-            spend = sum(t["amount"] for t in mt if t["direction"] == "debit")
-            inc = sum(t["amount"] for t in mt if t["direction"] == "credit")
-            trend.append({"month": m, "spend": spend, "income": inc})
+        for m in sorted(db.available_months()):
+            ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
+            trend.append({"month": m, "spend": ms["total_spend"]})
         if len(trend) > 1:
-            st.markdown("**Month-on-month**")
-            st.line_chart(pd.DataFrame(trend).set_index("month"))
+            st.markdown("**Month-on-month expenses**")
+            st.line_chart(pd.DataFrame(trend).set_index("month")["spend"])
 
         # --- Unusual-spend alerts ---
         flags = insights.unusual_transactions(db.get_transactions(), sel_month)
