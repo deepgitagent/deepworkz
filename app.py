@@ -294,25 +294,30 @@ with tab_upload:
                 "and the LLM if connected) to ALL previously-imported transactions.")
     if rc2.button("🔄 Re-categorize all"):
         allt = db.get_transactions()
-        if allt:
+        to_recat = [t for t in allt if not t.get("manual")]   # never touch manual edits
+        if to_recat:
             with st.spinner("Re-categorizing…"):
-                categorize_transactions(allt, learned=db.get_learned_map())
-                db.set_categories_bulk({int(t["id"]): t["category"] for t in allt})
-            st.success(f"Re-categorized {len(allt)} transactions.")
+                categorize_transactions(to_recat, learned=db.get_learned_map())
+                db.set_categories_bulk({int(t["id"]): t["category"] for t in to_recat})
+            locked = len(allt) - len(to_recat)
+            st.success(f"Re-categorized {len(to_recat)} transactions. "
+                       f"{locked} manually-edited kept as-is.")
             st.rerun()
         else:
-            st.info("No transactions to re-categorize yet.")
+            st.info("Nothing to re-categorize (all transactions are manually locked, or none exist).")
 
     st.caption(f"Transactions in **{sel_month}**")
-    with st.expander("➕ Add a new category"):
-        nc = st.text_input("New category name", key="newcat", placeholder="e.g. Gifts, Fitness, Donations")
-        if st.button("Add category", key="addcat"):
-            if nc and nc.strip():
-                db.add_custom_category(nc.strip())
-                st.success(f"Added category '{nc.strip()}'. You can now assign it below.")
-                st.rerun()
-            else:
-                st.warning("Enter a category name.")
+    st.markdown("**➕ Add a new category** — then pick it from the category dropdown in the table below")
+    ac1, ac2 = st.columns([4, 1])
+    nc = ac1.text_input("new category", key="newcat", label_visibility="collapsed",
+                        placeholder="e.g. Gifts, Fitness, Donations")
+    if ac2.button("Add", key="addcat", use_container_width=True):
+        if nc and nc.strip():
+            db.add_custom_category(nc.strip())
+            st.success(f"Added '{nc.strip()}'. It's now in the category dropdown below.")
+            st.rerun()
+        else:
+            st.warning("Enter a category name.")
 
     rows = db.get_transactions(month=sel_month)
     if rows:
