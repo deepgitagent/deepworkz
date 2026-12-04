@@ -30,15 +30,25 @@ DEFAULT_BANK_SENDERS = [
     "alerts@kotak.com",                                          # Kotak
 ]
 
+# Subject-line fallbacks: catch bank alerts even when the FROM match fails (display-name /
+# header-encoding quirks, or the mail landed via a different sender). Merged with BANK_SUBJECTS.
+DEFAULT_BANK_SUBJECTS = [
+    "Transaction alert for your ICICI Bank Credit Card",
+    "Transaction alert for your ICICI Bank",
+]
+
 
 def email_config():
     user_senders = [s.strip() for s in os.environ.get("BANK_SENDERS", "").split(",") if s.strip()]
     senders = list(dict.fromkeys([*user_senders, *DEFAULT_BANK_SENDERS]))  # user first, de-duped
+    user_subjects = [s.strip() for s in os.environ.get("BANK_SUBJECTS", "").split("|") if s.strip()]
+    subjects = list(dict.fromkeys([*user_subjects, *DEFAULT_BANK_SUBJECTS]))
     return {
         "host": os.environ.get("IMAP_HOST", "imap.mail.yahoo.com"),
         "email": os.environ.get("YAHOO_EMAIL") or os.environ.get("IMAP_EMAIL"),
         "password": os.environ.get("YAHOO_APP_PASSWORD") or os.environ.get("IMAP_PASSWORD"),
         "senders": senders,
+        "subjects": subjects,
     }
 
 
@@ -82,12 +92,11 @@ def fetch_bank_emails(since_days=30, max_per_sender=200):
     since = (datetime.utcnow() - timedelta(days=since_days)).strftime("%d-%b-%Y")
 
     out, seen = [], set()
-    senders = c["senders"] or [None]   # if no senders set, scan all mail (slower, noisier)
-    for snd in senders:
-        criteria = (["FROM", snd] if snd else []) + ["SINCE", since]
+
+    def _collect(criteria):
         typ, data = M.search(None, *criteria)
         if typ != "OK" or not data or not data[0]:
-            continue
+            return
         for i in data[0].split()[-max_per_sender:]:
             if i in seen:
                 continue
@@ -101,6 +110,16 @@ def fetch_bank_emails(since_days=30, max_per_sender=200):
             except Exception:
                 d = None
             out.append({"date": d, "subject": msg.get("Subject", ""), "text": _plain_text(msg)})
+
+    # 1) sender-based search
+    senders = c["senders"] or [None]   # if no senders set, scan all mail (slower, noisier)
+    for snd in senders:
+        _collect((["FROM", snd] if snd else []) + ["SINCE", since])
+
+    # 2) subject-based fallback — catches alerts the FROM filter misses (dedup via `seen`)
+    for subj in c.get("subjects", []):
+        _collect(["SUBJECT", f'"{subj}"', "SINCE", since])
+
     M.logout()
     return out
 
