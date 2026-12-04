@@ -28,6 +28,7 @@ _TEA_RE = re.compile(r"\btea\b", re.I)                 # standalone word TEA -> 
 _ASTRO_RE = re.compile(r"\bastro|\bdhyay", re.I)        # \bastro avoids false-matching "gastro"
 _KRISHN_RE = re.compile(r"new\s*krishn", re.I)
 _HOMESVC_RE = re.compile(r"\bpronto\b|urbanclap|urban\s*company", re.I)  # home services -> Utilities
+_PET_RE = re.compile(r"sudheeksha|pet\s*expense", re.I)  # SUDHEEKSHA / pet expense -> Pet Expense
 
 CATEGORIES = [
     "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
@@ -157,6 +158,8 @@ def hard_rule(description, direction=None):
         return "Tea expense"
     if _HOMESVC_RE.search(d):
         return "Utilities"
+    if _PET_RE.search(d):
+        return "Pet Expense"
     if _INVEST_RE.search(d):      # MF/SIP debit may also contain UPI/ACH/bank tokens
         return "Investments"
     if direction == "credit" and ("salary" in d or "interest" in d or "refund" in d or "cashback" in d):

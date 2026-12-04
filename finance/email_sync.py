@@ -21,8 +21,10 @@ from .ingest import _hash, _iso_date
 # so common banks are picked up out of the box.
 DEFAULT_BANK_SENDERS = [
     "alerts@hdfcbank.bank.in", "alerts@hdfcbank.net",            # HDFC
-    "credit_cards@icicibank.com", "alerts@icicibank.com",        # ICICI
+    "credit_cards@icicibank.com", "alerts@icicibank.com",        # ICICI (.com)
     "noreply@icicibank.com", "noreply.credit@icicibank.com",
+    "credit_cards@icici.bank.in", "alerts@icici.bank.in",        # ICICI (.bank.in — new RBI domain)
+    "noreply@icici.bank.in", "noreply.credit@icici.bank.in",
     "alerts@axisbank.com", "cc.statements@axisbank.com",         # Axis
     "statements@sbicard.com", "alerts@sbicard.com",              # SBI Card
     "alerts@kotak.com",                                          # Kotak
