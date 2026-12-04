@@ -83,8 +83,10 @@ def _hash(txn_date, amount, direction, description, account):
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
-def _iso_date(val):
-    ts = pd.to_datetime(val, dayfirst=True, errors="coerce")  # India => day-first
+def _iso_date(val, dayfirst=True):
+    # CSV statements are Indian day-first (DD/MM); LLM-extracted dates come back US-ish
+    # month-first (MM/DD) or ISO, so those callers pass dayfirst=False.
+    ts = pd.to_datetime(val, dayfirst=dayfirst, errors="coerce")
     return None if pd.isna(ts) else ts.strftime("%Y-%m-%d")
 
 
@@ -211,7 +213,7 @@ def pdf_to_transactions(text, account=None, source_file=None):
     out = []
     for r in rows:
         try:
-            d = _iso_date(r["date"])
+            d = _iso_date(r["date"], dayfirst=False)   # LLM returns ISO / month-first
             amt = abs(float(r["amount"]))
             direction = "credit" if str(r.get("direction", "")).lower().startswith("cred") else "debit"
             desc = str(r["description"]).strip()

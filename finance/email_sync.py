@@ -130,6 +130,8 @@ def emails_to_transactions(emails, account=None):
         raise RuntimeError("Email import needs ANTHROPIC_API_KEY to read the alerts.")
     system = (
         "These are bank transaction-alert emails. Extract every real money movement. "
+        "Use the TRANSACTION date from the body (not the email date). Dates MUST be ISO "
+        "format YYYY-MM-DD (e.g. 'Dec 04, 2026' -> '2026-12-04'). "
         "Return ONLY a JSON array; each item: "
         "{\"date\":\"YYYY-MM-DD\",\"amount\":<positive number>,"
         "\"direction\":\"debit\"|\"credit\",\"description\":\"merchant/narration\"}. "
@@ -143,7 +145,7 @@ def emails_to_transactions(emails, account=None):
             continue
         for r in rows:
             try:
-                d = _iso_date(r["date"]) or em.get("date")
+                d = _iso_date(r["date"], dayfirst=False) or em.get("date")  # LLM date is month-first/ISO
                 amt = abs(float(r["amount"]))
                 direction = "credit" if str(r.get("direction", "")).lower().startswith("cred") else "debit"
                 desc = str(r["description"]).strip()
