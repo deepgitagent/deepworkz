@@ -321,32 +321,49 @@ with tab_upload:
 
     rows = db.get_transactions(month=sel_month)
     if rows:
-        edf = pd.DataFrame(rows)[["id", "txn_date", "description", "amount", "direction", "category", "account"]]
+        edf = pd.DataFrame(rows)[["id", "txn_date", "description", "amount",
+                                  "direction", "category", "account", "ignored"]]
+        edf["ignored"] = edf["ignored"].fillna(0).astype(bool)
         edited = st.data_editor(
             edf, hide_index=True, use_container_width=True,
             column_config={"category": st.column_config.SelectboxColumn("category", options=CATEGORIES),
+                           "ignored": st.column_config.CheckboxColumn(
+                               "ignore", help="Exclude this transaction from all spend/income/dashboard totals"),
                            "id": None},
             disabled=["txn_date", "description", "amount", "direction", "account"],
             key="txn_editor",
         )
         if st.button("Save category edits"):
             orig = {int(t["id"]): t["category"] for t in rows}
+            orig_ign = {int(t["id"]): bool(t.get("ignored")) for t in rows}
             changed = {int(r.id): r.category for r in edited.itertuples()
                        if orig.get(int(r.id)) != r.category}
-            if changed:
-                # lock manual edits so auto-recategorize never overwrites them
-                db.set_categories_bulk(changed, manual=True)
-                # also learn merchant -> category where a merchant signature exists
+            ign_changed = {int(r.id): bool(r.ignored) for r in edited.itertuples()
+                           if orig_ign.get(int(r.id)) != bool(r.ignored)}
+            if changed or ign_changed:
                 learned_n = 0
-                for tid, cat in changed.items():
-                    if cat and cat != "Miscellaneous":
-                        desc = orig and next((t["description"] for t in rows if int(t["id"]) == tid), "")
-                        key = merchant_key(desc)
-                        if key:
-                            db.set_learned(key, cat)
-                            learned_n += 1
-                st.success(f"Saved {len(changed)} edit(s) — locked so they won't revert. "
-                           f"Learned {learned_n} merchant rule(s) for future imports.")
+                if changed:
+                    # lock manual edits so auto-recategorize never overwrites them
+                    db.set_categories_bulk(changed, manual=True)
+                    # also learn merchant -> category where a merchant signature exists
+                    for tid, cat in changed.items():
+                        if cat and cat != "Miscellaneous":
+                            desc = next((t["description"] for t in rows if int(t["id"]) == tid), "")
+                            key = merchant_key(desc)
+                            if key:
+                                db.set_learned(key, cat)
+                                learned_n += 1
+                if ign_changed:
+                    db.set_ignored_bulk(ign_changed)
+                msg = []
+                if changed:
+                    msg.append(f"{len(changed)} category edit(s) — locked so they won't revert; "
+                               f"learned {learned_n} merchant rule(s)")
+                if ign_changed:
+                    n_ig = sum(1 for v in ign_changed.values() if v)
+                    n_un = len(ign_changed) - n_ig
+                    msg.append(f"{n_ig} ignored, {n_un} un-ignored")
+                st.success("Saved " + "; ".join(msg) + ".")
                 st.rerun()
             else:
                 st.info("No changes to save.")
@@ -602,7 +619,7 @@ with tab_reco:
                               "cash_in": ms["cash_in"], "invested": ms["invested"]})
             compact = [{"date": t["txn_date"], "amount": t["amount"], "dir": t["direction"],
                         "category": t["category"], "desc": (t["description"] or "")[:40]}
-                       for t in txns[:400]]
+                       for t in txns if not t.get("ignored")][:400]
             context = {"month": sel_month, "summary": summ, "fixed_expenses": fixed,
                        "monthly_trend": trend, "transactions_this_month": compact}
             with st.spinner("Thinking…"):

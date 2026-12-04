@@ -15,6 +15,7 @@ def monthly_summary(txns, budgets, fixed_expenses):
     self_transfer = 0.0   # self-transfers + card bill payments — ignored both ways
     income = 0.0
     cash_in = 0.0         # ALL money credited to the account (raw inflow)
+    txns = [t for t in txns if not t.get("ignored")]   # user-flagged rows excluded from all math
     for t in txns:
         cat = t.get("category") or "Miscellaneous"
         if t["direction"] == "credit":

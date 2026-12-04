@@ -44,6 +44,7 @@ def narrative_insight(summary, trend):
 
 def unusual_transactions(all_txns, month, min_history=5):
     """Flag current-month debits that look unusual vs history: category outliers or new big merchants."""
+    all_txns = [t for t in all_txns if not t.get("ignored")]   # skip user-ignored rows
     hist = [t for t in all_txns if t["txn_date"][:7] < month and t["direction"] == "debit"]
     cur = [t for t in all_txns if t["txn_date"][:7] == month and t["direction"] == "debit"]
 

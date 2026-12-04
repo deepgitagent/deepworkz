@@ -89,6 +89,12 @@ def init_db():
         except sqlite3.OperationalError:
             pass  # column already exists
 
+        # migration: per-transaction ignore flag (excludes it from all spend/income/dashboard math)
+        try:
+            c.execute("ALTER TABLE transactions ADD COLUMN ignored INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # column already exists
+
         # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
         c.execute("UPDATE transactions   SET category='Miscellaneous' WHERE category='Other'")
         c.execute("UPDATE fixed_expenses SET category='Miscellaneous' WHERE category='Other'")
@@ -151,6 +157,13 @@ def set_categories_bulk(id_to_cat, manual=False):
                 c.execute("UPDATE transactions SET category=?, manual=1 WHERE id=?", (cat, tid))
             else:
                 c.execute("UPDATE transactions SET category=? WHERE id=?", (cat, tid))
+
+
+def set_ignored_bulk(id_to_ignored):
+    """Mark/unmark transactions as ignored. id_to_ignored: {id: 0|1|bool}."""
+    with _conn() as c:
+        for tid, flag in id_to_ignored.items():
+            c.execute("UPDATE transactions SET ignored=? WHERE id=?", (1 if flag else 0, tid))
 
 
 def available_months():
