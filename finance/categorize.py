@@ -28,7 +28,9 @@ _TEA_RE = re.compile(r"\btea\b", re.I)                 # standalone word TEA -> 
 _ASTRO_RE = re.compile(r"\bastro|\bdhyay", re.I)        # \bastro avoids false-matching "gastro"
 _KRISHN_RE = re.compile(r"new\s*krishn", re.I)
 _HOMESVC_RE = re.compile(r"\bpronto\b|urbanclap|urban\s*company", re.I)  # home services -> Utilities
-_PET_RE = re.compile(r"sudheeksha|pet\s*expense", re.I)  # SUDHEEKSHA / pet expense -> Pet Expense
+# SUDHEEKSHA / "pet expense" / any word starting with "pet" (pet, pets, petcare, petsmart…)
+# -> Pet Expense. \bpet(?!rol) guards against petrol/petroleum (fuel); \b avoids "carpet".
+_PET_RE = re.compile(r"sudheeksha|pet\s*expense|\bpet(?!rol)\w*", re.I)
 
 CATEGORIES = [
     "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
