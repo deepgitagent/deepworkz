@@ -46,7 +46,7 @@ def _latin1(s):
 
 def _rupees(v):
     if v is None or (isinstance(v, float) and pd.isna(v)):
-        return "—"
+        return "-"
     return f"Rs {v:,.0f}"
 
 
