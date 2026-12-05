@@ -5,3 +5,4 @@ anthropic>=0.40
 python-dotenv>=1.0
 openpyxl>=3.1
 xlrd>=2.0
+fpdf2>=2.7

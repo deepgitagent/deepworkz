@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from finance import db, ingest, recommend, recurring, email_sync, auth, insights
+from finance import db, ingest, recommend, recurring, email_sync, auth, insights, export
 from finance.categorize import (
     CATEGORIES, categorize_transactions, merchant_key, recategorize_rules_only,
     effective_categories,
@@ -524,6 +524,27 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
+        # month-on-month expenses trend (computed once; reused by the chart and the exports)
+        trend = []
+        for m in sorted(db.available_months()):
+            ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
+            trend.append({"month": m, "spend": ms["total_spend"]})
+
+        # --- Downloads (XLSX + PDF of this month's dashboard) ---
+        dl1, dl2, _dlsp = st.columns([1, 1, 3])
+        dl1.download_button(
+            "⬇️ Download XLSX",
+            data=export.dashboard_xlsx(summary, summary["by_category"], trend, sel_month),
+            file_name=f"paisapilot_{_profile}_{sel_month}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True)
+        dl2.download_button(
+            "⬇️ Download PDF",
+            data=export.dashboard_pdf(summary, summary["by_category"], trend, sel_month, profile=_pname),
+            file_name=f"paisapilot_{_profile}_{sel_month}.pdf",
+            mime="application/pdf",
+            use_container_width=True)
+
         # --- Month-end forecast (current month only) ---
         fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget)
         if fc:
@@ -551,12 +572,7 @@ with tab_dash:
                       .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
             st.dataframe(styled, hide_index=True, use_container_width=True)
 
-        # month-on-month EXPENSES trend (spend only — excludes investments, self-transfers,
-        # card payments, and all income/credits)
-        trend = []
-        for m in sorted(db.available_months()):
-            ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
-            trend.append({"month": m, "spend": ms["total_spend"]})
+        # month-on-month expenses chart (reuses `trend` computed above — spend only)
         if len(trend) > 1:
             st.markdown("**Month-on-month expenses**")
             st.line_chart(pd.DataFrame(trend).set_index("month")["spend"])
