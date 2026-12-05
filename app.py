@@ -145,8 +145,9 @@ with tab_upload:
                     t = ingest.parse_nl_transaction(nl, account="manual")
                     if t:
                         categorize_transactions([t], learned=db.get_learned_map())
-                        n = db.insert_transactions([t])
-                        if n:
+                        new_ids = db.insert_transactions([t])
+                        if new_ids:
+                            st.session_state.setdefault("new_txn_ids", set()).update(new_ids)
                             st.success(f"Added: {t['txn_date']} · ₹{t['amount']:,.0f} · "
                                        f"{t['category']} · {t['description']}")
                             st.rerun()
@@ -189,9 +190,10 @@ with tab_upload:
             db.save_import_mapping(sig, mapping)   # remember for next time
             with st.spinner("Categorizing…"):
                 categorize_transactions(txns, learned=db.get_learned_map())
-            inserted = db.insert_transactions(txns)
-            st.success(f"Imported {inserted} new transactions "
-                       f"({len(txns) - inserted} duplicates, {skipped} skipped).")
+            new_ids = db.insert_transactions(txns)
+            st.session_state.setdefault("new_txn_ids", set()).update(new_ids)
+            st.success(f"Imported {len(new_ids)} new transactions "
+                       f"({len(txns) - len(new_ids)} duplicates, {skipped} skipped).")
 
         def _mapping_ui(s):
             s = s or {}
@@ -251,8 +253,9 @@ with tab_upload:
             if not txns:
                 st.error("Couldn't extract transactions from this PDF.")
             else:
-                inserted = db.insert_transactions(txns)
-                st.success(f"Imported {inserted} new transactions ({len(txns) - inserted} duplicates).")
+                new_ids = db.insert_transactions(txns)
+                st.session_state.setdefault("new_txn_ids", set()).update(new_ids)
+                st.success(f"Imported {len(new_ids)} new transactions ({len(txns) - len(new_ids)} duplicates).")
 
     st.divider()
     with st.expander("📧 Sync from bank emails (Yahoo / IMAP)", expanded=False):
@@ -278,9 +281,10 @@ with tab_upload:
                                 if date_from.isoformat() <= t["txn_date"] <= date_to.isoformat()]
                         if txns:
                             categorize_transactions(txns, learned=db.get_learned_map())
-                            inserted = db.insert_transactions(txns)
-                            st.success(f"Scanned {len(emails)} emails · imported {inserted} new "
-                                       f"in {date_from} … {date_to} ({len(txns) - inserted} duplicates).")
+                            new_ids = db.insert_transactions(txns)
+                            st.session_state.setdefault("new_txn_ids", set()).update(new_ids)
+                            st.success(f"Scanned {len(emails)} emails · imported {len(new_ids)} new "
+                                       f"in {date_from} … {date_to} ({len(txns) - len(new_ids)} duplicates).")
                             st.rerun()
                         else:
                             st.info(f"Scanned {len(emails)} emails — no new transactions in "
@@ -321,16 +325,33 @@ with tab_upload:
 
     rows = db.get_transactions(month=sel_month)
     if rows:
+        new_ids = st.session_state.get("new_txn_ids", set())
+        new_here = sum(1 for t in rows if int(t["id"]) in new_ids)
+        if new_here:
+            nc1, nc2 = st.columns([4, 1])
+            nc1.caption(f"🔴 {new_here} newly added this month (from your last import / email sync) — "
+                        "shown first, marked red.")
+            if nc2.button("Clear 🔴 markers"):
+                st.session_state["new_txn_ids"] = set()
+                st.rerun()
+
         edf = pd.DataFrame(rows)[["id", "txn_date", "description", "amount",
                                   "direction", "category", "account", "ignored"]]
         edf["ignored"] = edf["ignored"].fillna(0).astype(bool)
+        edf.insert(0, "new", edf["id"].apply(lambda i: "🔴" if int(i) in new_ids else ""))
+        # float newly-added rows to the top so they're easy to spot
+        edf["_isnew"] = edf["new"] != ""
+        edf = (edf.sort_values(["_isnew", "txn_date"], ascending=[False, False])
+                  .drop(columns="_isnew").reset_index(drop=True))
         edited = st.data_editor(
             edf, hide_index=True, use_container_width=True,
-            column_config={"category": st.column_config.SelectboxColumn("category", options=CATEGORIES),
+            column_config={"new": st.column_config.TextColumn(
+                               "🆕", help="Red dot = newly added in your last import / email sync", width="small"),
+                           "category": st.column_config.SelectboxColumn("category", options=CATEGORIES),
                            "ignored": st.column_config.CheckboxColumn(
                                "ignore", help="Exclude this transaction from all spend/income/dashboard totals"),
                            "id": None},
-            disabled=["txn_date", "description", "amount", "direction", "account"],
+            disabled=["new", "txn_date", "description", "amount", "direction", "account"],
             key="txn_editor",
         )
         if st.button("Save category edits"):

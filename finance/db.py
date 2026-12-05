@@ -107,13 +107,14 @@ def init_db():
 # ---------- transactions ----------
 def insert_transactions(txns):
     """txns: list of dicts with keys txn_date, amount, direction, description,
-    category, account, source_file, dedup_hash. Returns count actually inserted (dedup-aware)."""
-    inserted = 0
+    category, account, source_file, dedup_hash. Returns the list of row IDs actually
+    inserted (dedup-aware). len() of the result is the count of new rows."""
+    new_ids = []
     now = datetime.utcnow().isoformat()
     with _conn() as c:
         for t in txns:
             try:
-                c.execute(
+                cur = c.execute(
                     """INSERT INTO transactions
                        (txn_date, amount, direction, description, category,
                         account, source_file, dedup_hash, created_at)
@@ -124,10 +125,10 @@ def insert_transactions(txns):
                         t.get("source_file"), t["dedup_hash"], now,
                     ),
                 )
-                inserted += 1
+                new_ids.append(cur.lastrowid)
             except sqlite3.IntegrityError:
                 pass  # duplicate dedup_hash -> skip
-    return inserted
+    return new_ids
 
 
 def get_transactions(month=None, direction=None):
