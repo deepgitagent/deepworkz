@@ -590,7 +590,7 @@ with tab_dash:
         if _out > 0:
             st.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
         else:
-            st.markdown(f"💳 **Credit Card outstanding:** :green[₹{abs(_out):,.0f} — nothing due]")
+            st.markdown("💳 **Credit Card outstanding:** :green[₹0 — nothing due]")
         st.caption(f"Card charges ₹{cc['charges']:,.0f} − payments ₹{cc['payments']:,.0f} "
                    "(running total across all synced data, not just this month)")
 
