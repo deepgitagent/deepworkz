@@ -189,6 +189,8 @@ def effective_categories():
         for c in db.get_custom_categories():
             if c not in out:
                 out.append(c)
+        hidden = set(db.get_hidden_categories())
+        out = [c for c in out if c not in hidden]
     except Exception:
         pass
     return out

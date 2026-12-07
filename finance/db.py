@@ -81,6 +81,11 @@ def init_db():
                 name       TEXT PRIMARY KEY,      -- LLM-created or user-added category
                 created_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS hidden_categories (
+                name       TEXT PRIMARY KEY,      -- category hidden from pickers/budget (built-in or custom)
+                created_at TEXT
+            );
             """
         )
         # migration: per-transaction manual-override flag (locks manual category edits)
@@ -371,3 +376,20 @@ def delete_custom_category(name):
     this just takes it out of the custom list and dropdowns."""
     with _conn() as c:
         c.execute("DELETE FROM custom_categories WHERE name=?", (name,))
+
+
+def hide_category(name):
+    """Hide ANY category (built-in or custom) from budget/pickers. Existing transactions keep it."""
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO hidden_categories (name, created_at) VALUES (?,?)",
+                  (name, datetime.utcnow().isoformat()))
+
+
+def unhide_category(name):
+    with _conn() as c:
+        c.execute("DELETE FROM hidden_categories WHERE name=?", (name,))
+
+
+def get_hidden_categories():
+    with _conn() as c:
+        return [r["name"] for r in c.execute("SELECT name FROM hidden_categories").fetchall()]
