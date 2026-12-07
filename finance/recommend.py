@@ -73,12 +73,13 @@ def _is_on_card(t):
     return "credit card" in (t.get("description") or "").lower()
 
 
-def credit_card_outstanding(all_txns):
-    """Current unpaid credit-card balance = card charges incurred SINCE the most recent card
-    payment. A payment is assumed to clear the balance up to its date, so charges after it are
-    what's currently outstanding. This is robust to incomplete charge history and double-counted
-    payments (only the latest payment DATE matters, not the summed amounts). Ignored rows excluded.
-    Returns {outstanding, last_payment_date, charges_since, charges_total, payments_count}."""
+def credit_card_outstanding(all_txns, month=None):
+    """Net credit-card due for `month` (YYYY-MM; None = all data): card charges in that month
+    that are still unpaid — i.e. dated AFTER the most recent card payment. A payment is assumed to
+    clear the balance up to its date, so only charges after it remain due. Robust to incomplete
+    charge history and double-counted payments (only the latest payment DATE matters, not summed
+    amounts). Ignored rows excluded.
+    Returns {outstanding, last_payment_date, charges_since, charges_month_total, payments_count}."""
     charges = []          # (txn_date, amount) for every card charge
     payment_dates = []
     for t in all_txns:
@@ -92,12 +93,17 @@ def credit_card_outstanding(all_txns):
             charges.append((d, t["amount"]))
 
     last_pay = max(payment_dates) if payment_dates else None
-    since = [a for d, a in charges if (last_pay is None or d > last_pay)]
+
+    def _in_month(d):
+        return month is None or d[:7] == month
+
+    month_charges = [(d, a) for d, a in charges if _in_month(d)]
+    unpaid = [a for d, a in month_charges if (last_pay is None or d > last_pay)]
     return {
-        "outstanding": round(sum(since), 2),
+        "outstanding": round(sum(unpaid), 2),
         "last_payment_date": last_pay,
-        "charges_since": len(since),
-        "charges_total": round(sum(a for _, a in charges), 2),
+        "charges_since": len(unpaid),
+        "charges_month_total": round(sum(a for _, a in month_charges), 2),
         "payments_count": len(payment_dates),
     }
 

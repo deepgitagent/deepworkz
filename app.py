@@ -147,12 +147,14 @@ with tab_upload:
                    "“got 2000 refund from Amazon”")
         nl = st.text_input("Describe the transaction", key="nl_add", label_visibility="collapsed",
                            placeholder="₹500 lunch at Swiggy yesterday")
+        nl_card = st.checkbox("💳 This is a credit card charge", key="nl_card",
+                              help="Count it toward the Credit Card outstanding on the Dashboard")
         if st.button("Add transaction", key="nl_btn"):
             if not have_llm():
                 st.warning("Needs ANTHROPIC_API_KEY to parse the text.")
             elif nl:
                 try:
-                    t = ingest.parse_nl_transaction(nl, account="manual")
+                    t = ingest.parse_nl_transaction(nl, account=("Credit Card" if nl_card else "manual"))
                     if t:
                         categorize_transactions([t], learned=db.get_learned_map())
                         new_ids = db.insert_transactions([t])
@@ -594,18 +596,20 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
-        # --- Credit-card outstanding (unpaid charges since the last card payment) ---
-        cc = recommend.credit_card_outstanding(db.get_transactions())
+        # --- Credit-card outstanding for the selected month (unpaid charges since last payment) ---
+        cc = recommend.credit_card_outstanding(db.get_transactions(), month=sel_month)
         _out = cc["outstanding"]
         if _out > 0:
-            st.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
+            st.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :red[₹{_out:,.0f} due]")
         else:
-            st.markdown("💳 **Credit Card outstanding:** :green[₹0 — nothing due]")
+            st.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :green[₹0 — nothing due]")
         if cc["last_payment_date"]:
-            st.caption(f"Unpaid card charges ({cc['charges_since']}) since your last card payment "
-                       f"on {cc['last_payment_date']}.")
+            st.caption(f"{sel_month} card charges ₹{cc['charges_month_total']:,.0f}; "
+                       f"{cc['charges_since']} unpaid since your last card payment on "
+                       f"{cc['last_payment_date']}.")
         else:
-            st.caption("Total card charges — no card payment recorded yet.")
+            st.caption(f"{sel_month} card charges ₹{cc['charges_month_total']:,.0f} — "
+                       "no card payment recorded yet.")
 
         # month-on-month expenses trend (computed once; reused by the chart and the exports)
         trend = []
