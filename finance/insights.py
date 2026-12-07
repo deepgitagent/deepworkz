@@ -10,18 +10,27 @@ from .categorize import merchant_key
 _NON_SPEND = {"Self Transfer", "Credit Card Payment", "Investments", "Income"}
 
 
-def month_end_forecast(total_spend, month, total_budget):
-    """Project month-end spend from the pace so far. Only for the in-progress (current) month."""
+# Lump-sum monthly allowances that should NOT be extrapolated by the daily-pace forecast
+# (e.g. a single transfer that already covers the whole month, like a spouse's allowance).
+FORECAST_EXCLUDE = {"Wife"}
+
+
+def month_end_forecast(total_spend, month, total_budget, exclude_spend=0.0):
+    """Project month-end spend from the daily pace so far. Only for the in-progress (current)
+    month. `exclude_spend` is a lump-sum amount (e.g. a full-month allowance) that is removed
+    before pacing so it isn't multiplied out across the month."""
     today = date.today()
     y, m = map(int, month.split("-"))
     if (y, m) != (today.year, today.month):
         return None  # only forecast the current month
     days_in_month = calendar.monthrange(y, m)[1]
     days_elapsed = max(today.day, 1)
-    projected = total_spend / days_elapsed * days_in_month
+    base = max(total_spend - exclude_spend, 0.0)           # pace only the day-to-day spend
+    projected = base / days_elapsed * days_in_month
     return {
-        "spend_so_far": round(total_spend),
+        "spend_so_far": round(base),
         "projected": round(projected),
+        "excluded": round(exclude_spend),
         "days_elapsed": days_elapsed,
         "days_in_month": days_in_month,
         "over_budget": round(projected - total_budget) if total_budget else None,
