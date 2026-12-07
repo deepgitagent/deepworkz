@@ -389,6 +389,58 @@ with tab_upload:
             else:
                 st.info("No changes to save.")
         st.caption(f"📚 {db.learned_count()} learned merchant rules so far.")
+
+        # ---------- Split a transaction into multiple categories ----------
+        with st.expander("✂️ Split a transaction into multiple categories"):
+            splittable = [t for t in rows if not t.get("ignored")]
+            if not splittable:
+                st.caption("No splittable transactions this month.")
+            else:
+                opt_map = {f"#{t['id']} · {t['txn_date']} · ₹{t['amount']:,.2f} · "
+                           f"{t.get('category') or '—'} · {(t['description'] or '')[:45]}": t
+                           for t in splittable}
+                pick = st.selectbox("Transaction to split", list(opt_map.keys()), key="split_pick")
+                src = opt_map[pick]
+                cats = effective_categories()
+                NEWOPT = "➕ New category…"
+                nparts = int(st.number_input("Number of parts", min_value=2, max_value=6,
+                                             value=2, step=1, key="split_nparts"))
+                parts, running = [], 0.0
+                for i in range(nparts):
+                    pc1, pc2 = st.columns([1, 2])
+                    amt = pc1.number_input(f"Amount {i + 1}", min_value=0.0, step=50.0,
+                                           value=0.0, key=f"split_amt_{src['id']}_{i}")
+                    choice = pc2.selectbox(f"Category {i + 1}", cats + [NEWOPT],
+                                           key=f"split_cat_{src['id']}_{i}")
+                    if choice == NEWOPT:
+                        choice = pc2.text_input(f"New category name {i + 1}",
+                                                key=f"split_newcat_{src['id']}_{i}").strip()
+                    parts.append({"amount": amt, "category": choice})
+                    running += amt
+                target = round(float(src["amount"]), 2)
+                diff = round(target - running, 2)
+                if abs(diff) < 0.01:
+                    st.success(f"Parts total ₹{running:,.2f} = original ₹{target:,.2f} ✓")
+                else:
+                    st.warning(f"Parts total ₹{running:,.2f} · original ₹{target:,.2f} · "
+                               f"remaining ₹{diff:,.2f}")
+                if st.button("✂️ Split this transaction", key="split_btn"):
+                    clean = [{"amount": p["amount"], "category": (p["category"] or "").strip()}
+                             for p in parts]
+                    if any(not p["category"] for p in clean):
+                        st.error("Every part needs a category.")
+                    else:
+                        try:
+                            for p in clean:            # persist any newly-typed categories
+                                if p["category"] not in cats:
+                                    db.add_custom_category(p["category"])
+                            child_ids = db.split_transaction(int(src["id"]), clean)
+                            st.session_state.setdefault("new_txn_ids", set()).update(child_ids)
+                            st.success(f"Split into {len(child_ids)} transactions — the original is "
+                                       "hidden from totals (kept to avoid re-import).")
+                            st.rerun()
+                        except ValueError as e:
+                            st.error(str(e))
     else:
         st.info("No transactions for this month yet. Import a statement above.")
 

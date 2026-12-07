@@ -160,6 +160,53 @@ def set_categories_bulk(id_to_cat, manual=False):
                 c.execute("UPDATE transactions SET category=? WHERE id=?", (cat, tid))
 
 
+def get_transaction(txn_id):
+    with _conn() as c:
+        r = c.execute("SELECT * FROM transactions WHERE id=?", (txn_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def split_transaction(txn_id, parts):
+    """Split one transaction into N parts. parts: list of {'amount': float, 'category': str}.
+    The original row is kept but marked ignored (excluded from all totals, and its dedup_hash
+    stays so a re-import/re-sync won't resurrect it); each part becomes a new manual, categorized
+    child row that DOES count. Returns the list of new child IDs."""
+    orig = get_transaction(txn_id)
+    if not orig:
+        raise ValueError("Transaction not found.")
+    amounts = [round(float(p["amount"]), 2) for p in parts]
+    if len(amounts) < 2:
+        raise ValueError("A split needs at least 2 parts.")
+    if any(a <= 0 for a in amounts):
+        raise ValueError("Each split amount must be greater than 0.")
+    total = round(sum(amounts), 2)
+    orig_amt = round(float(orig["amount"]), 2)
+    if abs(total - orig_amt) > 0.01:
+        raise ValueError(f"Split parts add up to {total:.2f}, but the original is {orig_amt:.2f}. "
+                         "They must match.")
+    now = datetime.utcnow().isoformat()
+    base_hash = orig.get("dedup_hash") or f"id{txn_id}"
+    n = len(parts)
+    new_ids = []
+    with _conn() as c:
+        c.execute("UPDATE transactions SET ignored=1 WHERE id=?", (txn_id,))
+        for i, p in enumerate(parts):
+            cur = c.execute(
+                """INSERT INTO transactions
+                   (txn_date, amount, direction, description, category, account,
+                    source_file, dedup_hash, created_at, manual, ignored)
+                   VALUES (?,?,?,?,?,?,?,?,?,1,0)""",
+                (
+                    orig["txn_date"], round(float(p["amount"]), 2), orig["direction"],
+                    f"{orig['description']} [split {i + 1}/{n}: {p['category']}]",
+                    p["category"], orig.get("account"), "split",
+                    f"{base_hash}:split:{i + 1}", now,
+                ),
+            )
+            new_ids.append(cur.lastrowid)
+    return new_ids
+
+
 def set_ignored_bulk(id_to_ignored):
     """Mark/unmark transactions as ignored. id_to_ignored: {id: 0|1|bool}."""
     with _conn() as c:
