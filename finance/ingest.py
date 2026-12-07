@@ -172,7 +172,8 @@ def parse_nl_transaction(text, account=None):
         r"\b(yesterday|today|tomorrow|last|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b"
         r"|\d{1,2}[/\-]\d{1,2}", text, _re.I))
     try:
-        d = (_iso_date(r["date"]) if (_mentions_date and r.get("date")) else today) or today
+        # LLM returns the date month-first/ISO, so parse dayfirst=False (avoids Dec 7 -> Jul 12)
+        d = (_iso_date(r["date"], dayfirst=False) if (_mentions_date and r.get("date")) else today) or today
         amt = abs(float(r["amount"]))
         direction = "credit" if str(r.get("direction", "")).lower().startswith("cred") else "debit"
         desc = str(r["description"]).strip()
