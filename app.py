@@ -599,10 +599,14 @@ with tab_dash:
         # --- Credit-card outstanding for the selected month (unpaid charges since last payment) ---
         cc = recommend.credit_card_outstanding(db.get_transactions(), month=sel_month)
         _out = cc["outstanding"]
+        _ICICI_PAY = ("https://retailnetbanking.icici.bank.in/login-page"
+                      "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
+        ccl, ccr = st.columns([3, 1], vertical_alignment="center")
         if _out > 0:
-            st.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :red[₹{_out:,.0f} due]")
+            ccl.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :red[₹{_out:,.0f} due]")
+            ccr.link_button("💸 Pay Now", _ICICI_PAY, use_container_width=True)
         else:
-            st.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :green[₹0 — nothing due]")
+            ccl.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :green[₹0 — nothing due]")
         if cc["last_payment_date"]:
             st.caption(f"{sel_month} card charges ₹{cc['charges_month_total']:,.0f}; "
                        f"{cc['charges_since']} unpaid since your last card payment on "
