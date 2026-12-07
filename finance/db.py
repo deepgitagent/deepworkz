@@ -232,6 +232,16 @@ def set_budget(month, category, amount):
         )
 
 
+def delete_budget(month, category):
+    """Remove a single category's budget line for a month (e.g. a fixed cost that shouldn't
+    take discretionary budget). Pass month=None to remove it across all months."""
+    with _conn() as c:
+        if month is None:
+            c.execute("DELETE FROM budgets WHERE category=?", (category,))
+        else:
+            c.execute("DELETE FROM budgets WHERE month=? AND category=?", (month, category))
+
+
 def get_budgets(month):
     with _conn() as c:
         rows = c.execute("SELECT category, amount FROM budgets WHERE month=?", (month,)).fetchall()

@@ -10,29 +10,33 @@ from .categorize import merchant_key
 _NON_SPEND = {"Self Transfer", "Credit Card Payment", "Investments", "Income"}
 
 
-# A fixed lump-sum monthly allowance that already covers the whole month and should NOT be
-# extrapolated by the daily-pace forecast (e.g. a spouse's allowance). Only this amount is
-# excluded (capped at actual category spend); any spend beyond it is treated as normal expense.
-FORECAST_LUMP_CATEGORY = "Wife"
-FORECAST_LUMP_AMOUNT = 45000
+def month_end_forecast(total_spend, month, total_budget, by_category=None, fixed_expenses=None):
+    """Project month-end spend for the in-progress (current) month. Only *variable* day-to-day
+    spend is extrapolated by the daily pace; known fixed monthly costs (salaries, rent, the Wife
+    allowance, etc.) are added once at their full monthly amount rather than multiplied out.
 
-
-def month_end_forecast(total_spend, month, total_budget, exclude_spend=0.0):
-    """Project month-end spend from the daily pace so far. Only for the in-progress (current)
-    month. `exclude_spend` is a lump-sum amount (e.g. a full-month allowance) that is removed
-    before pacing so it isn't multiplied out across the month."""
+    by_category: summary['by_category'] (per-category spend so far this month).
+    fixed_expenses: db.get_fixed_expenses() — each has 'amount' and 'category'."""
     today = date.today()
     y, m = map(int, month.split("-"))
     if (y, m) != (today.year, today.month):
         return None  # only forecast the current month
     days_in_month = calendar.monthrange(y, m)[1]
     days_elapsed = max(today.day, 1)
-    base = max(total_spend - exclude_spend, 0.0)           # pace only the day-to-day spend
-    projected = base / days_elapsed * days_in_month
+
+    fixed_expenses = fixed_expenses or []
+    fixed_total = sum(f.get("amount", 0) for f in fixed_expenses)
+    fixed_cats = {f.get("category") for f in fixed_expenses if f.get("category")}
+    # spend already booked this month in fixed-expense categories — don't pace it
+    fixed_spend_so_far = sum(c["spent"] for c in (by_category or [])
+                             if c.get("category") in fixed_cats)
+    variable = max(total_spend - fixed_spend_so_far, 0.0)
+    projected = variable / days_elapsed * days_in_month + fixed_total
     return {
-        "spend_so_far": round(base),
+        "spend_so_far": round(total_spend),
         "projected": round(projected),
-        "excluded": round(exclude_spend),
+        "fixed_total": round(fixed_total),
+        "variable_so_far": round(variable),
         "days_elapsed": days_elapsed,
         "days_in_month": days_in_month,
         "over_budget": round(projected - total_budget) if total_budget else None,

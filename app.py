@@ -616,12 +616,9 @@ with tab_dash:
             use_container_width=True)
 
         # --- Month-end forecast (current month only) ---
-        # Exclude the fixed Wife allowance lump (capped at actual spend) so it isn't paced out.
-        _wife = sum(c["spent"] for c in summary["by_category"]
-                    if c["category"] == insights.FORECAST_LUMP_CATEGORY)
-        _excl = min(insights.FORECAST_LUMP_AMOUNT, _wife)
+        # Pace only variable day-to-day spend; fixed monthly costs are added once (not extrapolated).
         fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget,
-                                         exclude_spend=_excl)
+                                         by_category=summary["by_category"], fixed_expenses=fixed)
         if fc:
             msg = (f"📈 **Month-end forecast:** at this pace (day {fc['days_elapsed']}/"
                    f"{fc['days_in_month']}), projected spend **₹{fc['projected']:,.0f}**")
@@ -631,10 +628,9 @@ with tab_dash:
                 else:
                     msg += f" — :green[₹{-fc['over_budget']:,.0f} under budget]"
             st.markdown(msg)
-            if fc.get("excluded"):
-                st.caption(f"Projection excludes ₹{fc['excluded']:,.0f} of the "
-                           f"{insights.FORECAST_LUMP_CATEGORY} monthly allowance (a lump sum, "
-                           "not day-to-day spend); any spend beyond it is still counted.")
+            st.caption(f"Paces only variable spend (₹{fc['variable_so_far']:,.0f} so far); "
+                       f"fixed monthly costs (₹{fc['fixed_total']:,.0f}) are added once, "
+                       "not extrapolated.")
 
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:
