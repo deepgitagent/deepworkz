@@ -616,9 +616,10 @@ with tab_dash:
             use_container_width=True)
 
         # --- Month-end forecast (current month only) ---
-        # Exclude lump-sum monthly allowances (e.g. Wife) so they aren't extrapolated by the pace.
-        _excl = sum(c["spent"] for c in summary["by_category"]
-                    if c["category"] in insights.FORECAST_EXCLUDE)
+        # Exclude the fixed Wife allowance lump (capped at actual spend) so it isn't paced out.
+        _wife = sum(c["spent"] for c in summary["by_category"]
+                    if c["category"] == insights.FORECAST_LUMP_CATEGORY)
+        _excl = min(insights.FORECAST_LUMP_AMOUNT, _wife)
         fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget,
                                          exclude_spend=_excl)
         if fc:
@@ -631,8 +632,9 @@ with tab_dash:
                     msg += f" — :green[₹{-fc['over_budget']:,.0f} under budget]"
             st.markdown(msg)
             if fc.get("excluded"):
-                st.caption(f"Projection excludes ₹{fc['excluded']:,.0f} in fixed monthly allowances "
-                           f"({', '.join(sorted(insights.FORECAST_EXCLUDE))}) — not day-to-day spend.")
+                st.caption(f"Projection excludes ₹{fc['excluded']:,.0f} of the "
+                           f"{insights.FORECAST_LUMP_CATEGORY} monthly allowance (a lump sum, "
+                           "not day-to-day spend); any spend beyond it is still counted.")
 
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:

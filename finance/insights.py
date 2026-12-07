@@ -10,9 +10,11 @@ from .categorize import merchant_key
 _NON_SPEND = {"Self Transfer", "Credit Card Payment", "Investments", "Income"}
 
 
-# Lump-sum monthly allowances that should NOT be extrapolated by the daily-pace forecast
-# (e.g. a single transfer that already covers the whole month, like a spouse's allowance).
-FORECAST_EXCLUDE = {"Wife"}
+# A fixed lump-sum monthly allowance that already covers the whole month and should NOT be
+# extrapolated by the daily-pace forecast (e.g. a spouse's allowance). Only this amount is
+# excluded (capped at actual category spend); any spend beyond it is treated as normal expense.
+FORECAST_LUMP_CATEGORY = "Wife"
+FORECAST_LUMP_AMOUNT = 45000
 
 
 def month_end_forecast(total_spend, month, total_budget, exclude_spend=0.0):
