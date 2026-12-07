@@ -646,15 +646,17 @@ with tab_dash:
             _fix = cat_df[cat_df["type"] == "Fixed"]
             _FIX_COLOR, _VAR_COLOR = "#ff8c42", "#4c9be8"   # orange = fixed, blue = variable
 
+            _var_total = float(_var["spent"].sum())
+            _fix_total = float(_fix["spent"].sum())
             vcol, fcol = st.columns(2)
             with vcol:
-                st.caption("🔵 Variable (day-to-day) spend")
+                st.markdown(f"🔵 **Variable (day-to-day) spend — ₹{_var_total:,.0f}**")
                 if not _var.empty:
                     st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR)
                 else:
                     st.caption("—")
             with fcol:
-                st.caption("🟠 Fixed (monthly) spend")
+                st.markdown(f"🟠 **Fixed (monthly) spend — ₹{_fix_total:,.0f}**")
                 if not _fix.empty:
                     st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR)
                 else:
