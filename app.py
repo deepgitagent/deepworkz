@@ -638,15 +638,39 @@ with tab_dash:
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:
             st.markdown("**Spend by category**")
-            st.bar_chart(cat_df.set_index("category")["spent"])
+            # split into fixed-cost categories vs variable (day-to-day) ones
+            _fixed_cats = {f["category"] for f in fixed}
+            cat_df["type"] = cat_df["category"].apply(
+                lambda c: "Fixed" if c in _fixed_cats else "Variable")
+            _var = cat_df[cat_df["type"] == "Variable"]
+            _fix = cat_df[cat_df["type"] == "Fixed"]
+            _FIX_COLOR, _VAR_COLOR = "#ff8c42", "#4c9be8"   # orange = fixed, blue = variable
+
+            vcol, fcol = st.columns(2)
+            with vcol:
+                st.caption("🔵 Variable (day-to-day) spend")
+                if not _var.empty:
+                    st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR)
+                else:
+                    st.caption("—")
+            with fcol:
+                st.caption("🟠 Fixed (monthly) spend")
+                if not _fix.empty:
+                    st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR)
+                else:
+                    st.caption("—")
 
             def _delta_color(v):
                 if v is None or pd.isna(v):
                     return ""
                 return "color: #ff4b4b" if v < 0 else "color: #2ecc71"  # red over budget, green under
 
-            styled = (cat_df.style
+            def _type_color(v):
+                return f"color: {_FIX_COLOR}" if v == "Fixed" else f"color: {_VAR_COLOR}"
+
+            styled = (cat_df[["category", "type", "spent", "budget", "delta"]].style
                       .map(_delta_color, subset=["delta"])
+                      .map(_type_color, subset=["type"])
                       .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
             st.dataframe(styled, hide_index=True, use_container_width=True)
 
