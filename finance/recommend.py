@@ -73,37 +73,58 @@ def _is_on_card(t):
     return "credit card" in (t.get("description") or "").lower()
 
 
-def credit_card_outstanding(all_txns):
-    """Current credit-card balance due via a running ledger processed in date order: each card
-    charge adds to the balance, each card payment reduces it (floored at 0, so overpayment or
-    incomplete charge history can't drive it negative). Nets by AMOUNT, so partial payments
-    reduce the balance correctly. Ignored rows excluded.
-    Returns {outstanding, charges_total, payments_total}."""
-    events = []
-    for t in all_txns:
-        if t.get("ignored"):
-            continue
-        cat = t.get("category") or ""
-        d = t.get("txn_date") or ""
-        if cat == "Credit Card Payment" and t["direction"] == "debit":
-            events.append((d, 1, "pay", t["amount"]))        # payment toward the card
-        elif t["direction"] == "debit" and _is_on_card(t):
-            events.append((d, 0, "charge", t["amount"]))     # charge on the card
-    events.sort(key=lambda e: (e[0], e[1]))   # same day: apply charges before payments
+CARD_ISSUERS = ("ICICI", "HDFC")
 
+
+def _card_issuer(t):
+    """Which card a charge/payment belongs to. Keyword on description/account wins; otherwise
+    manual entries default to HDFC (user's HDFC card is mostly added by hand) and email alerts
+    default to ICICI (the card that sends transaction alerts)."""
+    text = ((t.get("description") or "") + " " + (t.get("account") or "")).lower()
+    if "hdfc" in text or "2372" in text:
+        return "HDFC"
+    if "icici" in text or "7008" in text:
+        return "ICICI"
+    return "HDFC" if (t.get("source_file") or "") == "manual" else "ICICI"
+
+
+def _running_balance(events):
+    """events: list of (date, order, kind, amount). Charges add, payments subtract (floored at 0)."""
     bal = charges_total = payments_total = 0.0
-    for _d, _o, kind, amt in events:
+    for _d, _o, kind, amt in sorted(events, key=lambda e: (e[0], e[1])):
         if kind == "charge":
             bal += amt
             charges_total += amt
         else:
             bal = max(0.0, bal - amt)
             payments_total += amt
-    return {
-        "outstanding": round(bal, 2),
-        "charges_total": round(charges_total, 2),
-        "payments_total": round(payments_total, 2),
-    }
+    return round(bal, 2), round(charges_total, 2), round(payments_total, 2)
+
+
+def credit_card_outstanding(all_txns):
+    """Credit-card balance due PER CARD via a running ledger in date order: each card charge adds
+    to that card's balance, each card payment reduces it (floored at 0). Nets by AMOUNT, so partial
+    payments reduce the balance correctly. Ignored rows excluded.
+    Returns {total, by_card: [{card, outstanding, charges_total, payments_total}, ...]}."""
+    per_card = {}
+    for t in all_txns:
+        if t.get("ignored"):
+            continue
+        cat = t.get("category") or ""
+        d = t.get("txn_date") or ""
+        if cat == "Credit Card Payment" and t["direction"] == "debit":
+            per_card.setdefault(_card_issuer(t), []).append((d, 1, "pay", t["amount"]))
+        elif t["direction"] == "debit" and _is_on_card(t):
+            per_card.setdefault(_card_issuer(t), []).append((d, 0, "charge", t["amount"]))
+
+    order = {c: i for i, c in enumerate(CARD_ISSUERS)}
+    cards, total = [], 0.0
+    for issuer in sorted(per_card, key=lambda c: order.get(c, 99)):
+        bal, ch, pay = _running_balance(per_card[issuer])
+        total += bal
+        cards.append({"card": issuer, "outstanding": bal,
+                      "charges_total": ch, "payments_total": pay})
+    return {"total": round(total, 2), "by_card": cards}
 
 
 def answer_question(question, context):

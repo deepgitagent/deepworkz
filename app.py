@@ -149,12 +149,15 @@ with tab_upload:
                            placeholder="₹500 lunch at Swiggy yesterday")
         nl_card = st.checkbox("💳 This is a credit card charge", key="nl_card",
                               help="Count it toward the Credit Card outstanding on the Dashboard")
+        nl_bank = st.radio("Which card?", ["ICICI", "HDFC"], horizontal=True, key="nl_bank") \
+            if nl_card else None
         if st.button("Add transaction", key="nl_btn"):
             if not have_llm():
                 st.warning("Needs ANTHROPIC_API_KEY to parse the text.")
             elif nl:
                 try:
-                    t = ingest.parse_nl_transaction(nl, account=("Credit Card" if nl_card else "manual"))
+                    _acct = f"{nl_bank} Credit Card" if nl_card else "manual"
+                    t = ingest.parse_nl_transaction(nl, account=_acct)
                     if t:
                         categorize_transactions([t], learned=db.get_learned_map())
                         new_ids = db.insert_transactions([t])
@@ -596,20 +599,23 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
-        # --- Credit-card outstanding (running balance: charges minus payments, floored at 0) ---
+        # --- Credit-card outstanding per card (running balance: charges − payments, floored at 0) ---
         cc = recommend.credit_card_outstanding(db.get_transactions())
-        _out = cc["outstanding"]
         _ICICI_PAY = ("https://retailnetbanking.icici.bank.in/login-page"
                       "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
-        ccl, ccr, _ccsp = st.columns([3, 1, 3], vertical_alignment="center")
-        if _out > 0:
-            ccl.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
-            ccr.link_button("💸 Pay Now", _ICICI_PAY, use_container_width=True)
-        else:
-            ccl.markdown("💳 **Credit Card outstanding:** :green[₹0 — nothing due]")
-        st.caption(f"Running balance of card charges minus payments "
-                   f"(charges ₹{cc['charges_total']:,.0f}, payments ₹{cc['payments_total']:,.0f}; "
-                   "partial payments reduce the balance; floored at ₹0).")
+        _PAY_LINK = {"ICICI": _ICICI_PAY}
+        st.markdown("💳 **Credit Card outstanding**")
+        for card in cc["by_card"]:
+            _out = card["outstanding"]
+            ccl, ccr, _ccsp = st.columns([3, 1, 3], vertical_alignment="center")
+            if _out > 0:
+                ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :red[₹{_out:,.0f} due]")
+                if _PAY_LINK.get(card["card"]):
+                    ccr.link_button("💸 Pay Now", _PAY_LINK[card["card"]], use_container_width=True)
+            else:
+                ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :green[₹0 — nothing due]")
+        st.caption("Per-card running balance (charges minus payments; partial payments reduce it; "
+                   "floored at ₹0).")
 
         # month-on-month expenses trend (computed once; reused by the chart and the exports)
         trend = []
