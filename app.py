@@ -601,7 +601,7 @@ with tab_dash:
         _out = cc["outstanding"]
         _ICICI_PAY = ("https://retailnetbanking.icici.bank.in/login-page"
                       "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
-        ccl, ccr = st.columns([3, 1], vertical_alignment="center")
+        ccl, ccr, _ccsp = st.columns([3, 1, 3], vertical_alignment="center")
         if _out > 0:
             ccl.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
             ccr.link_button("💸 Pay Now", _ICICI_PAY, use_container_width=True)
