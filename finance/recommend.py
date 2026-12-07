@@ -61,6 +61,37 @@ def monthly_summary(txns, budgets, fixed_expenses):
     }
 
 
+def _is_on_card(t):
+    """Heuristic: is this debit a purchase made ON the credit card (vs the bank account)?
+    Card charges arrive via the card's alert emails, or are tagged with a credit-card account,
+    or mention 'credit card' in the description."""
+    if (t.get("source_file") or "") == "email":
+        return True
+    acct = (t.get("account") or "").lower()
+    if "credit card" in acct or "cc" == acct.strip():
+        return True
+    return "credit card" in (t.get("description") or "").lower()
+
+
+def credit_card_outstanding(all_txns):
+    """Running credit-card balance across ALL data: charges on the card minus payments made
+    toward it. Returns {charges, payments, outstanding}. outstanding > 0 => still owed;
+    outstanding <= 0 => fully paid / credit balance. Ignored rows are excluded."""
+    charges = payments = 0.0
+    for t in all_txns:
+        if t.get("ignored"):
+            continue
+        cat = t.get("category") or ""
+        # payments toward the card = bank-side 'Credit Card Payment' debits (not the polluted
+        # credit entries, and not double-counting the card-side 'payment received' credits)
+        if cat == "Credit Card Payment" and t["direction"] == "debit":
+            payments += t["amount"]
+        elif t["direction"] == "debit" and _is_on_card(t):
+            charges += t["amount"]
+    return {"charges": round(charges, 2), "payments": round(payments, 2),
+            "outstanding": round(charges - payments, 2)}
+
+
 def answer_question(question, context):
     """Answer a natural-language question about the user's finances, grounded in their data."""
     if not have_llm():
