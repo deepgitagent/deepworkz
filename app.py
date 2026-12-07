@@ -49,12 +49,16 @@ def _render_login():
         if profiles:
             with st.container(border=True):
                 st.markdown("#### Sign in")
+                # selectbox outside the form so switching profile updates the set-PIN vs sign-in branch
                 slug = st.selectbox("Profile", list(profiles.keys()),
                                     format_func=lambda s: profiles[s]["name"], key="login_slug")
                 if not auth.has_pin(slug):
                     st.info("First sign-in for this profile — set a PIN.")
-                    pin = st.text_input("Set a PIN", type="password", key="setpin")
-                    if st.button("Set PIN & sign in", type="primary", use_container_width=True):
+                    with st.form("setpin_form", border=False):
+                        pin = st.text_input("Set a PIN", type="password", key="setpin")
+                        submitted = st.form_submit_button("Set PIN & sign in", type="primary",
+                                                          use_container_width=True)
+                    if submitted:  # fires on button click OR Enter in the PIN field
                         if pin:
                             auth.set_pin(slug, pin)
                             st.session_state.profile = slug
@@ -62,8 +66,11 @@ def _render_login():
                         else:
                             st.warning("Please enter a PIN.")
                 else:
-                    pin = st.text_input("PIN", type="password", key="loginpin")
-                    if st.button("Sign in", type="primary", use_container_width=True):
+                    with st.form("signin_form", border=False):
+                        pin = st.text_input("PIN", type="password", key="loginpin")
+                        submitted = st.form_submit_button("Sign in", type="primary",
+                                                          use_container_width=True)
+                    if submitted:  # fires on button click OR Enter in the PIN field
                         if auth.verify(slug, pin):
                             st.session_state.profile = slug
                             st.rerun()
@@ -72,9 +79,12 @@ def _render_login():
 
         with st.container(border=True):
             with st.expander("➕ Create a new profile", expanded=not profiles):
-                name = st.text_input("Name", key="newname", placeholder="e.g. Malini")
-                newpin = st.text_input("Choose a PIN", type="password", key="newpin")
-                if st.button("Create profile & sign in", key="createbtn", use_container_width=True):
+                with st.form("create_form", border=False):
+                    name = st.text_input("Name", key="newname", placeholder="e.g. Malini")
+                    newpin = st.text_input("Choose a PIN", type="password", key="newpin")
+                    created = st.form_submit_button("Create profile & sign in",
+                                                    use_container_width=True)
+                if created:  # fires on button click OR Enter in a field
                     if name and newpin:
                         new_slug = auth.create_profile(name, newpin)
                         if new_slug:
