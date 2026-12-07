@@ -364,3 +364,10 @@ def add_custom_category(name):
 def get_custom_categories():
     with _conn() as c:
         return [r["name"] for r in c.execute("SELECT name FROM custom_categories ORDER BY name").fetchall()]
+
+
+def delete_custom_category(name):
+    """Remove a user/LLM-created category. Existing transactions keep their label (not re-categorised);
+    this just takes it out of the custom list and dropdowns."""
+    with _conn() as c:
+        c.execute("DELETE FROM custom_categories WHERE name=?", (name,))

@@ -491,15 +491,42 @@ with tab_budget:
     st.markdown("**Per-category budgets (optional)**")
     remaining = total - fixed_total
     st.markdown(f"**Budget to allocate across non-fixed categories: ₹{remaining:,.0f}**")
-    st.caption("All categorised (non-fixed) categories, plus Gifts & Donations, Travel and Other.")
+    st.caption("Non-fixed categories you've used or budgeted, plus any you add below.")
+
+    # ---------- Add / Remove a budget category ----------
+    with st.expander("➕ Add / 🗑 Remove a budget category"):
+        ac1, ac2 = st.columns(2)
+        with ac1:
+            newc = st.text_input("New category name", key=f"newbcat_{sel_month}")
+            if st.button("➕ Add category", key=f"addbcat_{sel_month}"):
+                if newc.strip():
+                    db.add_custom_category(newc.strip())
+                    st.success(f"Added “{newc.strip()}”.")
+                    st.rerun()
+                else:
+                    st.warning("Enter a category name.")
+        with ac2:
+            _removable = db.get_custom_categories()
+            if _removable:
+                rc = st.selectbox("Remove a custom category", _removable, key=f"rmbcat_{sel_month}")
+                st.caption("Only custom (added) categories can be removed; built-in ones stay.")
+                if st.button("🗑 Remove category", key=f"rmbtn_{sel_month}"):
+                    db.delete_custom_category(rc)
+                    db.delete_budget(None, rc)
+                    st.success(f"Removed “{rc}”.")
+                    st.rerun()
+            else:
+                st.caption("No custom categories to remove yet.")
 
     _no_budget = {"Income", "Self Transfer", "Credit Card Payment"}
     always = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
               "Pet Expense", "Transport", "Personal Care", "Broadband"}
     used = {t["category"] for t in db.get_transactions() if t.get("category")}
-    show_cats = [c for c in CATEGORIES
-                 if c not in _no_budget
-                 and ((c in used and c not in fixed_cats) or c in always)]
+    _custom = set(db.get_custom_categories())
+    all_cats = list(CATEGORIES) + [c for c in _custom if c not in CATEGORIES]
+    show_cats = [c for c in all_cats
+                 if c not in _no_budget and c not in fixed_cats
+                 and (c in used or c in always or c in _custom or c in budgets)]
 
     allocated = 0.0
     cc = st.columns(3)
