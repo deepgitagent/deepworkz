@@ -594,15 +594,18 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
-        # --- Credit-card outstanding (running balance across ALL synced data) ---
+        # --- Credit-card outstanding (unpaid charges since the last card payment) ---
         cc = recommend.credit_card_outstanding(db.get_transactions())
         _out = cc["outstanding"]
         if _out > 0:
             st.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
         else:
             st.markdown("💳 **Credit Card outstanding:** :green[₹0 — nothing due]")
-        st.caption(f"Card charges ₹{cc['charges']:,.0f} − payments ₹{cc['payments']:,.0f} "
-                   "(running total across all synced data, not just this month)")
+        if cc["last_payment_date"]:
+            st.caption(f"Unpaid card charges ({cc['charges_since']}) since your last card payment "
+                       f"on {cc['last_payment_date']}.")
+        else:
+            st.caption("Total card charges — no card payment recorded yet.")
 
         # month-on-month expenses trend (computed once; reused by the chart and the exports)
         trend = []

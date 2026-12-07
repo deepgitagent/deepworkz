@@ -74,22 +74,32 @@ def _is_on_card(t):
 
 
 def credit_card_outstanding(all_txns):
-    """Running credit-card balance across ALL data: charges on the card minus payments made
-    toward it. Returns {charges, payments, outstanding}. outstanding > 0 => still owed;
-    outstanding <= 0 => fully paid / credit balance. Ignored rows are excluded."""
-    charges = payments = 0.0
+    """Current unpaid credit-card balance = card charges incurred SINCE the most recent card
+    payment. A payment is assumed to clear the balance up to its date, so charges after it are
+    what's currently outstanding. This is robust to incomplete charge history and double-counted
+    payments (only the latest payment DATE matters, not the summed amounts). Ignored rows excluded.
+    Returns {outstanding, last_payment_date, charges_since, charges_total, payments_count}."""
+    charges = []          # (txn_date, amount) for every card charge
+    payment_dates = []
     for t in all_txns:
         if t.get("ignored"):
             continue
         cat = t.get("category") or ""
-        # payments toward the card = bank-side 'Credit Card Payment' debits (not the polluted
-        # credit entries, and not double-counting the card-side 'payment received' credits)
+        d = t.get("txn_date") or ""
         if cat == "Credit Card Payment" and t["direction"] == "debit":
-            payments += t["amount"]
+            payment_dates.append(d)      # a payment toward the card
         elif t["direction"] == "debit" and _is_on_card(t):
-            charges += t["amount"]
-    return {"charges": round(charges, 2), "payments": round(payments, 2),
-            "outstanding": round(charges - payments, 2)}
+            charges.append((d, t["amount"]))
+
+    last_pay = max(payment_dates) if payment_dates else None
+    since = [a for d, a in charges if (last_pay is None or d > last_pay)]
+    return {
+        "outstanding": round(sum(since), 2),
+        "last_payment_date": last_pay,
+        "charges_since": len(since),
+        "charges_total": round(sum(a for _, a in charges), 2),
+        "payments_count": len(payment_dates),
+    }
 
 
 def answer_question(question, context):
