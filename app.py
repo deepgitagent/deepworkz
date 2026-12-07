@@ -610,10 +610,10 @@ with tab_dash:
             ccl, ccr, _ccsp = st.columns([3, 1, 3], vertical_alignment="center")
             if _out > 0:
                 ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :red[₹{_out:,.0f} due]")
-                if _PAY_LINK.get(card["card"]):
-                    ccr.link_button("💸 Pay Now", _PAY_LINK[card["card"]], use_container_width=True)
             else:
                 ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :green[₹0 — nothing due]")
+            if _PAY_LINK.get(card["card"]):   # show Pay Now regardless of balance
+                ccr.link_button("💸 Pay Now", _PAY_LINK[card["card"]], use_container_width=True)
         st.caption("Per-card running balance (charges minus payments; partial payments reduce it; "
                    "floored at ₹0).")
 
