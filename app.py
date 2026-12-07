@@ -616,9 +616,10 @@ with tab_dash:
             use_container_width=True)
 
         # --- Month-end forecast (current month only) ---
-        # Pace only variable day-to-day spend; fixed monthly costs are added once (not extrapolated).
+        # Pace only variable day-to-day spend; fixed monthly costs AND large one-off purchases
+        # are added once (not extrapolated across the month).
         fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget,
-                                         by_category=summary["by_category"], fixed_expenses=fixed)
+                                         txns=txns, fixed_expenses=fixed)
         if fc:
             msg = (f"📈 **Month-end forecast:** at this pace (day {fc['days_elapsed']}/"
                    f"{fc['days_in_month']}), projected spend **₹{fc['projected']:,.0f}**")
@@ -628,9 +629,11 @@ with tab_dash:
                 else:
                     msg += f" — :green[₹{-fc['over_budget']:,.0f} under budget]"
             st.markdown(msg)
-            st.caption(f"Paces only variable spend (₹{fc['variable_so_far']:,.0f} so far); "
-                       f"fixed monthly costs (₹{fc['fixed_total']:,.0f}) are added once, "
-                       "not extrapolated.")
+            cap = [f"paces variable spend (₹{fc['paced_variable']:,.0f} so far)",
+                   f"fixed costs ₹{fc['fixed_total']:,.0f} added once"]
+            if fc["oneoff_lump"]:
+                cap.append(f"large one-offs ₹{fc['oneoff_lump']:,.0f} added once (not extrapolated)")
+            st.caption("Forecast: " + "; ".join(cap) + ".")
 
         cat_df = pd.DataFrame(summary["by_category"])
         if not cat_df.empty:

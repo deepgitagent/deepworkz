@@ -10,12 +10,20 @@ from .categorize import merchant_key
 _NON_SPEND = {"Self Transfer", "Credit Card Payment", "Investments", "Income"}
 
 
-def month_end_forecast(total_spend, month, total_budget, by_category=None, fixed_expenses=None):
-    """Project month-end spend for the in-progress (current) month. Only *variable* day-to-day
-    spend is extrapolated by the daily pace; known fixed monthly costs (salaries, rent, the Wife
-    allowance, etc.) are added once at their full monthly amount rather than multiplied out.
+# A single transaction at or above this amount is treated as a one-off lump: it's added to the
+# forecast once (flat) instead of being multiplied across the whole month by the daily pace.
+FORECAST_ONEOFF_THRESHOLD = 10000
 
-    by_category: summary['by_category'] (per-category spend so far this month).
+
+def month_end_forecast(total_spend, month, total_budget, txns=None, fixed_expenses=None,
+                       oneoff_threshold=FORECAST_ONEOFF_THRESHOLD):
+    """Project month-end spend for the in-progress (current) month. Only *variable, recurring*
+    day-to-day spend is extrapolated by the daily pace. Two kinds of lumps are added once at
+    their actual amount rather than multiplied out:
+      - known fixed monthly costs (from fixed_expenses: salaries, rent, allowances, …)
+      - large one-off transactions (a single debit >= oneoff_threshold, e.g. a big gift).
+
+    txns: this month's transactions (db.get_transactions(month=...)).
     fixed_expenses: db.get_fixed_expenses() — each has 'amount' and 'category'."""
     today = date.today()
     y, m = map(int, month.split("-"))
@@ -27,16 +35,24 @@ def month_end_forecast(total_spend, month, total_budget, by_category=None, fixed
     fixed_expenses = fixed_expenses or []
     fixed_total = sum(f.get("amount", 0) for f in fixed_expenses)
     fixed_cats = {f.get("category") for f in fixed_expenses if f.get("category")}
-    # spend already booked this month in fixed-expense categories — don't pace it
-    fixed_spend_so_far = sum(c["spent"] for c in (by_category or [])
-                             if c.get("category") in fixed_cats)
-    variable = max(total_spend - fixed_spend_so_far, 0.0)
-    projected = variable / days_elapsed * days_in_month + fixed_total
+
+    spend = [t for t in (txns or [])
+             if t.get("direction") == "debit" and not t.get("ignored")
+             and (t.get("category") or "") not in _NON_SPEND]
+    # spend booked in fixed-expense categories — replaced by the flat fixed_total, so don't pace it
+    fixed_spend_so_far = sum(t["amount"] for t in spend if t.get("category") in fixed_cats)
+    # large one-off debits outside fixed categories — added flat, not paced
+    oneoff_lump = sum(t["amount"] for t in spend
+                      if t.get("category") not in fixed_cats and t["amount"] >= oneoff_threshold)
+
+    paced = max(total_spend - fixed_spend_so_far - oneoff_lump, 0.0)
+    projected = paced / days_elapsed * days_in_month + fixed_total + oneoff_lump
     return {
         "spend_so_far": round(total_spend),
         "projected": round(projected),
         "fixed_total": round(fixed_total),
-        "variable_so_far": round(variable),
+        "oneoff_lump": round(oneoff_lump),
+        "paced_variable": round(paced),
         "days_elapsed": days_elapsed,
         "days_in_month": days_in_month,
         "over_budget": round(projected - total_budget) if total_budget else None,
