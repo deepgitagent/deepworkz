@@ -596,24 +596,20 @@ with tab_dash:
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
 
-        # --- Credit-card outstanding for the selected month (unpaid charges since last payment) ---
-        cc = recommend.credit_card_outstanding(db.get_transactions(), month=sel_month)
+        # --- Credit-card outstanding (running balance: charges minus payments, floored at 0) ---
+        cc = recommend.credit_card_outstanding(db.get_transactions())
         _out = cc["outstanding"]
         _ICICI_PAY = ("https://retailnetbanking.icici.bank.in/login-page"
                       "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
         ccl, ccr = st.columns([3, 1], vertical_alignment="center")
         if _out > 0:
-            ccl.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :red[₹{_out:,.0f} due]")
+            ccl.markdown(f"💳 **Credit Card outstanding:** :red[₹{_out:,.0f} due]")
             ccr.link_button("💸 Pay Now", _ICICI_PAY, use_container_width=True)
         else:
-            ccl.markdown(f"💳 **Credit Card outstanding ({sel_month}):** :green[₹0 — nothing due]")
-        if cc["last_payment_date"]:
-            st.caption(f"{sel_month} card charges ₹{cc['charges_month_total']:,.0f}; "
-                       f"{cc['charges_since']} unpaid since your last card payment on "
-                       f"{cc['last_payment_date']}.")
-        else:
-            st.caption(f"{sel_month} card charges ₹{cc['charges_month_total']:,.0f} — "
-                       "no card payment recorded yet.")
+            ccl.markdown("💳 **Credit Card outstanding:** :green[₹0 — nothing due]")
+        st.caption(f"Running balance of card charges minus payments "
+                   f"(charges ₹{cc['charges_total']:,.0f}, payments ₹{cc['payments_total']:,.0f}; "
+                   "partial payments reduce the balance; floored at ₹0).")
 
         # month-on-month expenses trend (computed once; reused by the chart and the exports)
         trend = []

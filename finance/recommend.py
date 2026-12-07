@@ -73,38 +73,36 @@ def _is_on_card(t):
     return "credit card" in (t.get("description") or "").lower()
 
 
-def credit_card_outstanding(all_txns, month=None):
-    """Net credit-card due for `month` (YYYY-MM; None = all data): card charges in that month
-    that are still unpaid — i.e. dated AFTER the most recent card payment. A payment is assumed to
-    clear the balance up to its date, so only charges after it remain due. Robust to incomplete
-    charge history and double-counted payments (only the latest payment DATE matters, not summed
-    amounts). Ignored rows excluded.
-    Returns {outstanding, last_payment_date, charges_since, charges_month_total, payments_count}."""
-    charges = []          # (txn_date, amount) for every card charge
-    payment_dates = []
+def credit_card_outstanding(all_txns):
+    """Current credit-card balance due via a running ledger processed in date order: each card
+    charge adds to the balance, each card payment reduces it (floored at 0, so overpayment or
+    incomplete charge history can't drive it negative). Nets by AMOUNT, so partial payments
+    reduce the balance correctly. Ignored rows excluded.
+    Returns {outstanding, charges_total, payments_total}."""
+    events = []
     for t in all_txns:
         if t.get("ignored"):
             continue
         cat = t.get("category") or ""
         d = t.get("txn_date") or ""
         if cat == "Credit Card Payment" and t["direction"] == "debit":
-            payment_dates.append(d)      # a payment toward the card
+            events.append((d, 1, "pay", t["amount"]))        # payment toward the card
         elif t["direction"] == "debit" and _is_on_card(t):
-            charges.append((d, t["amount"]))
+            events.append((d, 0, "charge", t["amount"]))     # charge on the card
+    events.sort(key=lambda e: (e[0], e[1]))   # same day: apply charges before payments
 
-    last_pay = max(payment_dates) if payment_dates else None
-
-    def _in_month(d):
-        return month is None or d[:7] == month
-
-    month_charges = [(d, a) for d, a in charges if _in_month(d)]
-    unpaid = [a for d, a in month_charges if (last_pay is None or d > last_pay)]
+    bal = charges_total = payments_total = 0.0
+    for _d, _o, kind, amt in events:
+        if kind == "charge":
+            bal += amt
+            charges_total += amt
+        else:
+            bal = max(0.0, bal - amt)
+            payments_total += amt
     return {
-        "outstanding": round(sum(unpaid), 2),
-        "last_payment_date": last_pay,
-        "charges_since": len(unpaid),
-        "charges_month_total": round(sum(a for _, a in month_charges), 2),
-        "payments_count": len(payment_dates),
+        "outstanding": round(bal, 2),
+        "charges_total": round(charges_total, 2),
+        "payments_total": round(payments_total, 2),
     }
 
 
