@@ -643,6 +643,11 @@ with tab_dash:
                 ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :green[₹0 — nothing due]")
             if _PAY_LINK.get(card["card"]):   # show Pay Now regardless of balance
                 ccr.link_button("💸 Pay Now", _PAY_LINK[card["card"]], use_container_width=True)
+        _cc_total = cc["total"]
+        if _cc_total > 0:
+            st.markdown(f"**Total outstanding (all cards): :red[₹{_cc_total:,.0f} due]**")
+        else:
+            st.markdown("**Total outstanding (all cards): :green[₹0 — nothing due]**")
         st.caption("Per-card running balance (charges minus payments; partial payments reduce it; "
                    "floored at ₹0).")
 
