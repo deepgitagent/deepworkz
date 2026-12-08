@@ -1,4 +1,4 @@
-# Personal Finance MVP
+# Paisa Pilot
 
 A local-first personal budget tracker. Import your bank/card statements (CSV or PDF),
 auto-categorize spending, track actual-vs-budget month on month, and get LLM-driven
