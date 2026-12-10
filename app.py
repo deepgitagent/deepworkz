@@ -134,6 +134,7 @@ this_month = date.today().strftime("%Y-%m")
 months = sorted(set(db.available_months()) | {this_month, _next_month(this_month)}, reverse=True)
 sel_month = st.sidebar.selectbox("Month", months, index=months.index(this_month))
 db.seed_month_from_previous(sel_month)   # replicate the budget template into new/upcoming months
+db.seed_fixed_from_previous(sel_month)   # carry recurring fixed costs forward into new months
 st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
 
 tab_upload, tab_budget, tab_dash, tab_reco = st.tabs(
@@ -471,7 +472,7 @@ with tab_upload:
 with tab_budget:
     st.subheader(f"Budget for {sel_month}")
     budgets = db.get_budgets(sel_month)
-    fixed = db.get_fixed_expenses()
+    fixed = db.get_fixed_expenses(sel_month)
     fixed_total = sum(f["amount"] for f in fixed)
     fixed_cats = {f["category"] for f in fixed}
 
@@ -547,16 +548,22 @@ with tab_budget:
         st.markdown(f"**Deficit (over-allocated): :red[₹{-diff:,.0f}]**")
 
     st.divider()
-    st.subheader("Fixed / recurring expenses")
+    st.subheader(f"Fixed / recurring expenses — {sel_month}")
+    st.caption("Recurring costs carry forward to future months automatically. "
+               "Adding here affects this month onward — never a past month.")
     with st.form("fixed_form", clear_on_submit=True):
         f1, f2, f3 = st.columns([2, 1, 1])
         fname = f1.text_input("Name (e.g. Rent, SIP, Netflix)")
         famt = f2.number_input("Amount (₹)", min_value=0.0, step=500.0)
         fcat = f3.selectbox("Category", CATEGORIES)
+        fscope = st.radio("Apply to", ["Every month (carry forward)", f"Only {sel_month}"],
+                          horizontal=True, key="fx_scope")
         if st.form_submit_button("Add") and fname and famt:
-            db.add_fixed_expense(fname, famt, fcat)
-            st.success(f"Added {fname}.")
-    fixed = db.get_fixed_expenses()
+            _recurring = fscope.startswith("Every month")
+            db.add_fixed_expense(fname, famt, fcat, month=sel_month, recurring=_recurring)
+            st.success(f"Added {fname} ({'recurring' if _recurring else 'this month only'}).")
+            st.rerun()
+    fixed = db.get_fixed_expenses(sel_month)
     if fixed:
         st.caption("Edit any value and click Save, or Remove to delete.")
         hc1, hc2, hc3, _ = st.columns([3, 2, 2, 1])
@@ -587,7 +594,7 @@ with tab_budget:
     st.subheader("🔁 Suggested recurring expenses")
     st.caption("Auto-detected from your history — merchants that recur ~monthly with a stable amount.")
     all_txns = db.get_transactions()
-    existing_names = [f["name"] for f in db.get_fixed_expenses()]
+    existing_names = [f["name"] for f in db.get_fixed_expenses(sel_month)]
     suggestions = recurring.detect_recurring(all_txns, min_months=2, existing_names=existing_names)
     if not suggestions:
         st.info("Nothing yet — import at least 2 months of statements to detect recurring expenses.")
@@ -598,7 +605,8 @@ with tab_budget:
             c2.write(f"~₹{s['amount']:,.0f}/mo")
             c3.write(f"{s['months']} months · {s['count']}×")
             if c4.button("Add", key=f"rec_{s['key']}"):
-                db.add_fixed_expense(s["name"], s["amount"], s["category"])
+                db.add_fixed_expense(s["name"], s["amount"], s["category"],
+                                     month=sel_month, recurring=True)
                 st.success(f"Added {s['name']} as a fixed expense.")
                 st.rerun()
 
@@ -607,7 +615,7 @@ with tab_dash:
     st.subheader(f"Dashboard — {sel_month}")
     txns = db.get_transactions(month=sel_month)
     budgets = db.get_budgets(sel_month)
-    fixed = db.get_fixed_expenses()
+    fixed = db.get_fixed_expenses(sel_month)
     if not txns:
         st.info("No data for this month.")
     else:
@@ -776,7 +784,7 @@ with tab_reco:
     st.subheader(f"Recommendations — {sel_month}")
     txns = db.get_transactions(month=sel_month)
     budgets = db.get_budgets(sel_month)
-    fixed = db.get_fixed_expenses()
+    fixed = db.get_fixed_expenses(sel_month)
     if not txns:
         st.info("Import some transactions first.")
     elif st.button("Analyze & propose next month's budget", type="primary"):

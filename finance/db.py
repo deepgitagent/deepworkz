@@ -100,6 +100,21 @@ def init_db():
         except sqlite3.OperationalError:
             pass  # column already exists
 
+        # migration: make fixed_expenses month-scoped with forward carry-over.
+        #   month     = the 'YYYY-MM' this entry belongs to (NULL = legacy global, all months)
+        #   recurring = 1 carries forward to future months when they're seeded; 0 = only this month
+        for _col, _ddl in [("month", "ALTER TABLE fixed_expenses ADD COLUMN month TEXT"),
+                           ("recurring", "ALTER TABLE fixed_expenses ADD COLUMN recurring INTEGER DEFAULT 1")]:
+            try:
+                c.execute(_ddl)
+            except sqlite3.OperationalError:
+                pass  # column already exists
+        # back-fill legacy global fixed costs to the earliest data month so they carry forward
+        # (instead of appearing in every month, including past ones)
+        c.execute("UPDATE fixed_expenses SET recurring=1 WHERE recurring IS NULL")
+        c.execute("UPDATE fixed_expenses SET month=(SELECT MIN(substr(txn_date,1,7)) FROM transactions) "
+                  "WHERE month IS NULL AND EXISTS (SELECT 1 FROM transactions)")
+
         # migration: rename legacy "Other" category -> "Miscellaneous" (idempotent)
         c.execute("UPDATE transactions   SET category='Miscellaneous' WHERE category='Other'")
         c.execute("UPDATE fixed_expenses SET category='Miscellaneous' WHERE category='Other'")
@@ -285,19 +300,55 @@ def latest_budget(category, upto_month):
     return row["amount"] if row else None
 
 
-# ---------- fixed expenses ----------
-def add_fixed_expense(name, amount, category):
+# ---------- fixed expenses (month-scoped, carry forward) ----------
+def add_fixed_expense(name, amount, category, month=None, recurring=True):
+    """Add a fixed cost. `month`=the 'YYYY-MM' it belongs to (None keeps legacy global).
+    recurring=True carries it forward into future months; False = only this month."""
     with _conn() as c:
         c.execute(
-            "INSERT INTO fixed_expenses (name, amount, category, active) VALUES (?,?,?,1)",
-            (name, float(amount), category),
+            "INSERT INTO fixed_expenses (name, amount, category, active, month, recurring) "
+            "VALUES (?,?,?,1,?,?)",
+            (name, float(amount), category, month, 1 if recurring else 0),
         )
 
 
-def get_fixed_expenses():
+def get_fixed_expenses(month=None):
+    """Fixed costs for a month: that month's own entries plus any legacy global (NULL-month) ones.
+    month=None returns every active fixed cost (used where the view isn't month-specific)."""
     with _conn() as c:
-        return [dict(r) for r in c.execute(
-            "SELECT * FROM fixed_expenses WHERE active=1 ORDER BY amount DESC").fetchall()]
+        if month is None:
+            q, args = "SELECT * FROM fixed_expenses WHERE active=1 ORDER BY amount DESC", ()
+        else:
+            q = ("SELECT * FROM fixed_expenses WHERE active=1 AND (month IS NULL OR month=?) "
+                 "ORDER BY amount DESC")
+            args = (month,)
+        return [dict(r) for r in c.execute(q, args).fetchall()]
+
+
+def seed_fixed_from_previous(month):
+    """If `month` has no fixed costs yet, copy the RECURRING ones from the most recent prior
+    month that has them (carry-forward). 'Only this month' entries are not carried. Returns True if seeded."""
+    with _conn() as c:
+        if c.execute("SELECT 1 FROM fixed_expenses WHERE active=1 AND month=? LIMIT 1",
+                     (month,)).fetchone():
+            return False
+        prev = c.execute(
+            "SELECT month FROM fixed_expenses WHERE active=1 AND month IS NOT NULL AND month<? "
+            "ORDER BY month DESC LIMIT 1", (month,)
+        ).fetchone()
+        if not prev:
+            return False
+        rows = c.execute(
+            "SELECT name, amount, category FROM fixed_expenses "
+            "WHERE active=1 AND month=? AND recurring=1", (prev["month"],)
+        ).fetchall()
+        for r in rows:
+            c.execute(
+                "INSERT INTO fixed_expenses (name, amount, category, active, month, recurring) "
+                "VALUES (?,?,?,1,?,1)",
+                (r["name"], r["amount"], r["category"], month),
+            )
+    return True
 
 
 def update_fixed_expense(fid, name, amount, category):
