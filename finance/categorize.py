@@ -31,6 +31,7 @@ _HOMESVC_RE = re.compile(r"\bpronto\b|urbanclap|urban\s*company", re.I)  # home 
 # SUDHEEKSHA / "pet expense" / any word starting with "pet" (pet, pets, petcare, petsmart…)
 # -> Pet Expense. \bpet(?!rol) guards against petrol/petroleum (fuel); \b avoids "carpet".
 _PET_RE = re.compile(r"sudheeksha|pet\s*expense|\bpet(?!rol)\w*", re.I)
+_BESCOM_RE = re.compile(r"bescom", re.I)  # Bangalore electricity board -> Electricity
 
 CATEGORIES = [
     "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
@@ -38,7 +39,7 @@ CATEGORIES = [
     "Subscriptions", "Education", "Investments", "Insurance", "Loan & EMI",
     "Personal Care", "Services", "Astrology", "Gifts & Donations", "Food-Meat",
     "Wife", "Tea expense", "Laundry", "Dog Walker", "Car wash", "Whey protein",
-    "Pet Expense", "Broadband", "Credit Card", "Credit Card Payment",
+    "Pet Expense", "Electricity", "Broadband", "Credit Card", "Credit Card Payment",
     "Transfers", "Self Transfer", "Cash", "Fees & Charges", "Ma-Miscellaneous", "Miscellaneous",
 ]
 
@@ -162,6 +163,8 @@ def hard_rule(description, direction=None):
         return "Utilities"
     if _PET_RE.search(d):
         return "Pet Expense"
+    if _BESCOM_RE.search(d):
+        return "Electricity"
     if _INVEST_RE.search(d):      # MF/SIP debit may also contain UPI/ACH/bank tokens
         return "Investments"
     if direction == "credit" and ("salary" in d or "interest" in d or "refund" in d or "cashback" in d):

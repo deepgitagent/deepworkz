@@ -719,16 +719,26 @@ with tab_dash:
                 else:
                     st.caption("—")
 
-            def _delta_color(v):
-                if v is None or pd.isna(v):
-                    return ""
-                return "color: #ff4b4b" if v < 0 else "color: #2ecc71"  # red over budget, green under
+            def _budget_row_color(row):
+                # colour the 'delta' cell by how close spend is to budget:
+                # red = over budget, amber = >=90% (approaching), green = comfortably under
+                b, s = row.get("budget"), row.get("spent")
+                style = ""
+                if b is not None and not pd.isna(b) and b > 0:
+                    ratio = (s or 0) / b
+                    if ratio > 1:
+                        style = "color: #ff4b4b"      # over budget
+                    elif ratio >= 0.9:
+                        style = "color: #e6a700"      # approaching 90%+
+                    else:
+                        style = "color: #2ecc71"      # under
+                return [style if col == "delta" else "" for col in row.index]
 
             def _type_color(v):
                 return f"color: {_FIX_COLOR}" if v == "Fixed" else f"color: {_VAR_COLOR}"
 
             styled = (cat_df[["category", "type", "spent", "budget", "delta"]].style
-                      .map(_delta_color, subset=["delta"])
+                      .apply(_budget_row_color, axis=1)
                       .map(_type_color, subset=["type"])
                       .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
             st.dataframe(styled, hide_index=True, use_container_width=True)
