@@ -22,6 +22,26 @@ from finance.llm import have_llm
 
 st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
 
+# Apple-style system UI font (San Francisco on macOS/iOS) + refined type rendering
+st.markdown(
+    """
+    <style>
+    html, body, [class*="css"], .stApp, .stMarkdown,
+    [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+                     "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+    h1, h2, h3, h4, h5 {
+        font-weight: 600;
+        letter-spacing: -0.02em;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # ===================== LOGIN GATE (per-profile, isolated data) =====================
 _LOGO_SVG = """
 <div style="text-align:center; padding-top:5vh;">
@@ -795,10 +815,10 @@ with tab_dash:
             y=alt.Y("week:O", title=None, axis=None),
         )
         # green = low spend, amber = medium, red = high; ₹0 days a flat neutral (clearly empty)
-        _rects = _base.mark_rect(cornerRadius=5, stroke="#0d1b2a", strokeWidth=3).encode(
+        _rects = _base.mark_rect(cornerRadius=5, stroke="#000000", strokeWidth=3).encode(
             color=alt.condition(
                 alt.datum.spend == 0,
-                alt.value("#1c3147"),
+                alt.value("#1c1c1e"),
                 alt.Color("spend:Q", title="Spend ₹",
                           scale=alt.Scale(range=["#2ecc71", "#f4c20d", "#e74c3c"]),
                           legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf")),
