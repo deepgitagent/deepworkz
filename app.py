@@ -3,8 +3,10 @@
 Run:  streamlit run app.py
 """
 import io
+import calendar as _calendar
 from datetime import date
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
@@ -760,6 +762,49 @@ with tab_dash:
         if len(trend) > 1:
             st.markdown("**Month-on-month expenses**")
             st.line_chart(pd.DataFrame(trend).set_index("month")["spend"])
+
+        # --- Spending calendar heatmap (selected month) ---
+        st.markdown("**🗓️ Spending calendar**")
+        _y, _m = map(int, sel_month.split("-"))
+        _daily = {}
+        for t in txns:
+            if t.get("ignored"):
+                continue
+            _cat = t.get("category") or ""
+            if (t["direction"] == "debit"
+                    and _cat not in recommend.EXCLUDED_CATEGORIES
+                    and _cat not in recommend.INVESTMENT_CATEGORIES):
+                _daily[t["txn_date"]] = _daily.get(t["txn_date"], 0.0) + t["amount"]
+        _wd_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        _first_wd = date(_y, _m, 1).weekday()
+        _ndays = _calendar.monthrange(_y, _m)[1]
+        _cells = []
+        for _d in range(1, _ndays + 1):
+            _dt = date(_y, _m, _d)
+            _cells.append({
+                "day": _d,
+                "wname": _wd_names[_dt.weekday()],
+                "week": (_d + _first_wd - 1) // 7,
+                "spend": round(_daily.get(_dt.isoformat(), 0.0)),
+                "datestr": _dt.strftime("%a %d %b"),
+            })
+        _hdf = pd.DataFrame(_cells)
+        _base = alt.Chart(_hdf).encode(
+            x=alt.X("wname:O", title=None, sort=_wd_names,
+                    axis=alt.Axis(labelColor="#b9c0cf", domain=False, ticks=False, labelAngle=0)),
+            y=alt.Y("week:O", title=None, axis=None),
+        )
+        _rects = _base.mark_rect(cornerRadius=5, stroke="#0e1117", strokeWidth=3).encode(
+            color=alt.Color("spend:Q", title="Spend ₹",
+                            scale=alt.Scale(scheme="purples"),
+                            legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf")),
+            tooltip=[alt.Tooltip("datestr:N", title="Day"),
+                     alt.Tooltip("spend:Q", title="Spend ₹", format=",")],
+        )
+        _labels = _base.mark_text(baseline="middle", fontSize=11, color="#e6e9ef").encode(
+            text="day:O")
+        st.altair_chart((_rects + _labels).properties(height=max(120, (_hdf["week"].max() + 1) * 46)),
+                        use_container_width=True)
 
         # --- Unusual-spend alerts ---
         flags = insights.unusual_transactions(db.get_transactions(), sel_month)
