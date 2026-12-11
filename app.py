@@ -274,7 +274,9 @@ with tab_upload:
                 st.success(f"Imported {len(new_ids)} new transactions ({len(txns) - len(new_ids)} duplicates).")
 
     st.divider()
-    with st.expander("📧 Sync from bank emails (Yahoo / IMAP)", expanded=False):
+    # Checkbox (not st.expander) so the section stays open while you enter the date inputs —
+    # an expander re-collapses to its default on every rerun a widget inside it triggers.
+    if st.checkbox("📧 Sync from bank emails (Yahoo / IMAP)", key="show_email_sync"):
         if not email_sync.have_email_config():
             st.info("Add YAHOO_EMAIL, YAHOO_APP_PASSWORD and BANK_SENDERS to your .env to enable "
                     "email sync (use a Yahoo *app password*, not your login password).")
