@@ -644,15 +644,18 @@ with tab_dash:
                       "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
         _PAY_LINK = {"ICICI": _ICICI_PAY}
         st.markdown("💳 **Credit Card outstanding**")
+        # all cards on one line, e.g. "ICICI: ₹1,475 due   ·   HDFC: ₹590 due"
+        _parts = []
         for card in cc["by_card"]:
             _out = card["outstanding"]
-            ccl, ccr, _ccsp = st.columns([3, 1, 3], vertical_alignment="center")
             if _out > 0:
-                ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :red[₹{_out:,.0f} due]")
+                _parts.append(f"**{card['card']}:** :red[₹{_out:,.0f} due]")
             else:
-                ccl.markdown(f"&nbsp;&nbsp;{card['card']}: :green[₹0 — nothing due]")
-            if _PAY_LINK.get(card["card"]):   # show Pay Now regardless of balance
-                ccr.link_button("💸 Pay Now", _PAY_LINK[card["card"]], use_container_width=True)
+                _parts.append(f"**{card['card']}:** :green[₹0 — nothing due]")
+        ccl, ccr, _ccsp = st.columns([3, 1, 2], vertical_alignment="center")
+        ccl.markdown("&nbsp;&nbsp;" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(_parts))
+        if any(_PAY_LINK.get(c["card"]) for c in cc["by_card"]):   # Pay Now for ICICI
+            ccr.link_button("💸 Pay Now (ICICI)", _ICICI_PAY, use_container_width=True)
         _cc_total = cc["total"]
         if _cc_total > 0:
             st.markdown(f"**Total outstanding (all cards): :red[₹{_cc_total:,.0f} due]**")
