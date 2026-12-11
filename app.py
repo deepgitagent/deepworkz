@@ -794,10 +794,15 @@ with tab_dash:
                     axis=alt.Axis(labelColor="#b9c0cf", domain=False, ticks=False, labelAngle=0)),
             y=alt.Y("week:O", title=None, axis=None),
         )
+        # green = low spend, amber = medium, red = high; ₹0 days a flat neutral (clearly empty)
         _rects = _base.mark_rect(cornerRadius=5, stroke="#0e1117", strokeWidth=3).encode(
-            color=alt.Color("spend:Q", title="Spend ₹",
-                            scale=alt.Scale(scheme="purples"),
-                            legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf")),
+            color=alt.condition(
+                alt.datum.spend == 0,
+                alt.value("#262b36"),
+                alt.Color("spend:Q", title="Spend ₹",
+                          scale=alt.Scale(range=["#2ecc71", "#f4c20d", "#e74c3c"]),
+                          legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf")),
+            ),
             tooltip=[alt.Tooltip("datestr:N", title="Day"),
                      alt.Tooltip("spend:Q", title="Spend ₹", format=",")],
         )
