@@ -137,9 +137,8 @@ if _changes:
 CATEGORIES = effective_categories()
 
 if os.path.exists(_ICON_PATH):
-    _ti, _tt = st.columns([1, 11], vertical_alignment="center")
-    _ti.image(_ICON_PATH, width=56)
-    _tt.title("PaisaPilot")
+    # logo already contains the PaisaPilot wordmark — show it alone, no duplicate text
+    st.image(_ICON_PATH, width=150)
 else:
     st.title("🧭 PaisaPilot")
 st.caption("Your money, on autopilot.")
