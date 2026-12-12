@@ -826,10 +826,17 @@ with tab_nw:
             for c in cat_list:
                 r1, r2, r3, r4 = st.columns([3, 2, 2, 2], vertical_alignment="center")
                 r1.markdown(f"**{c}**")
-                bval = float(nw_budgets.get(c, 0.0))
+                # carry forward: default to this month's value, else the most recent prior month
+                if c in nw_budgets:
+                    bval = float(nw_budgets[c])
+                else:
+                    _prevb = db.latest_budget(c, sel_month)
+                    bval = float(_prevb) if _prevb is not None else 0.0
                 newb = r2.number_input(c, min_value=0.0, value=bval, step=500.0,
                                        key=f"nw_b_{sel_month}_{c}", label_visibility="collapsed")
-                if newb != bval:
+                # persist whenever it differs from what's actually stored for this month
+                # (this also writes the carried-forward value into the new month)
+                if newb != float(nw_budgets.get(c, 0.0)):
                     db.set_budget(sel_month, c, newb)
                 sp = spent_by_cat.get(c, 0.0)
                 r3.markdown(f"₹{sp:,.0f}")
