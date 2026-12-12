@@ -138,7 +138,7 @@ CATEGORIES = effective_categories()
 
 if os.path.exists(_ICON_PATH):
     # logo already contains the PaisaPilot wordmark — show it alone, no duplicate text
-    st.image(_ICON_PATH, width=150)
+    st.image(_ICON_PATH, width=300)
 else:
     st.title("🧭 PaisaPilot")
 st.caption("Your money, on autopilot.")
