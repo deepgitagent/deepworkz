@@ -167,9 +167,8 @@ db.seed_month_from_previous(sel_month)   # replicate the budget template into ne
 db.seed_fixed_from_previous(sel_month)   # carry recurring fixed costs forward into new months
 st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
 
-tab_config, tab_upload, tab_budget, tab_nw, tab_dash, tab_draft, tab_reco = st.tabs(
-    ["⚙️ Config", "📥 Import", "🎯 Budget & Fixed", "⚖️ Needs & Wants",
-     "📊 Dashboard", "📝 Dashboard (draft)", "💡 Recommendations"]
+tab_config, tab_upload, tab_nw, tab_dash, tab_reco = st.tabs(
+    ["⚙️ Config", "📥 Import", "⚖️ Needs & Wants", "📊 Dashboard", "💡 Recommendations"]
 )
 
 # ===================== CONFIG — classify categories as Need / Want =====================
@@ -212,7 +211,7 @@ with tab_config:
     if _tc2.button("Save total budget", key="cfg_save_total", use_container_width=True):
         db.set_budget(sel_month, "__TOTAL__", _cfg_total)
         st.success("Saved.")
-    st.caption("Carries forward to future months. Same value shown in 🎯 Budget & Fixed.")
+    st.caption("Carries forward to future months.")
 
     # ---------- Manual monthly income (overrides the figure computed from credits) ----------
     st.markdown("#### 💵 Monthly income (take-home)")
@@ -242,7 +241,7 @@ with tab_config:
 
     # ---------- Add / Remove a category (shared with Budget & Fixed) ----------
     with st.expander("➕ Add / 🗑 Remove a category"):
-        st.caption("Categories added here also appear in Budget & Fixed. "
+        st.caption("Categories added here appear across the app (budgets & pickers). "
                    "Removing hides it everywhere and clears its Need/Want tag.")
         ca1, ca2 = st.columns(2)
         with ca1:
@@ -636,148 +635,6 @@ with tab_upload:
     else:
         st.info("No transactions for this month yet. Import a statement above.")
 
-# ===================== BUDGET & FIXED =====================
-with tab_budget:
-    st.subheader(f"Budget for {sel_month}")
-    budgets = db.get_budgets(sel_month)
-    fixed = db.get_fixed_expenses(sel_month)
-    fixed_total = sum(f["amount"] for f in fixed)
-    fixed_cats = {f["category"] for f in fixed}
-
-    # carry the template forward: default to this month's value, else the most recent prior month
-    def _eff(key):
-        if key in budgets:
-            return float(budgets[key])
-        prev = db.latest_budget(key, sel_month)
-        return float(prev) if prev is not None else 0.0
-
-    total = st.number_input("Total monthly budget (₹)", min_value=0.0,
-                            value=_eff("__TOTAL__"), step=1000.0, key=f"total_{sel_month}")
-    if st.button("Save budget"):
-        db.set_budget(sel_month, "__TOTAL__", total)
-        st.success("Saved.")
-
-    st.markdown("**Per-category budgets (optional)**")
-    remaining = total - fixed_total
-    st.markdown(f"**Budget to allocate across non-fixed categories: ₹{remaining:,.0f}**")
-    st.caption("Non-fixed categories you've used or budgeted, plus any you add below.")
-
-    _no_budget = {"Income", "Self Transfer", "Credit Card Payment"}
-    always = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
-              "Pet Expense", "Transport", "Personal Care", "Broadband"}
-    used = {t["category"] for t in db.get_transactions() if t.get("category")}
-    _custom = set(db.get_custom_categories())
-    _hidden = set(db.get_hidden_categories())
-    all_cats = list(CATEGORIES) + [c for c in _custom if c not in CATEGORIES]
-    show_cats = [c for c in all_cats
-                 if c not in _no_budget and c not in fixed_cats and c not in _hidden
-                 and (c in used or c in always or c in _custom or c in budgets)]
-
-    # ---------- Add / Remove a budget category ----------
-    with st.expander("➕ Add / 🗑 Remove a budget category"):
-        ac1, ac2 = st.columns(2)
-        with ac1:
-            newc = st.text_input("New category name", key=f"newbcat_{sel_month}")
-            if st.button("➕ Add category", key=f"addbcat_{sel_month}"):
-                if newc.strip():
-                    db.add_custom_category(newc.strip())
-                    db.unhide_category(newc.strip())   # re-adding un-hides a hidden one
-                    st.success(f"Added “{newc.strip()}”.")
-                    st.rerun()
-                else:
-                    st.warning("Enter a category name.")
-        with ac2:
-            if show_cats:
-                rc = st.selectbox("Remove a category", show_cats, key=f"rmbcat_{sel_month}")
-                st.caption("Hides it from the budget & pickers. Existing transactions keep their label.")
-                if st.button("🗑 Remove category", key=f"rmbtn_{sel_month}"):
-                    db.hide_category(rc)              # works for built-in OR custom
-                    db.delete_custom_category(rc)     # also drop it if it was custom
-                    db.delete_budget(None, rc)        # clear its budget line
-                    st.success(f"Removed “{rc}”.")
-                    st.rerun()
-            else:
-                st.caption("No categories to remove.")
-
-    allocated = 0.0
-    cc = st.columns(3)
-    for i, cat in enumerate(show_cats):
-        val = cc[i % 3].number_input(cat, min_value=0.0, value=_eff(cat), step=500.0,
-                                     key=f"b_{sel_month}_{cat}")
-        allocated += val
-        if val != budgets.get(cat, 0.0):
-            db.set_budget(sel_month, cat, val)
-
-    st.markdown(f"**Total allocated to non-fixed categories: ₹{allocated:,.0f}**")
-    diff = remaining - allocated
-    if diff >= 0:
-        st.markdown(f"**Excess (unallocated): :green[₹{diff:,.0f}]**")
-    else:
-        st.markdown(f"**Deficit (over-allocated): :red[₹{-diff:,.0f}]**")
-
-    st.divider()
-    st.subheader(f"Fixed / recurring expenses — {sel_month}")
-    st.caption("Recurring costs carry forward to future months automatically. "
-               "Adding here affects this month onward — never a past month.")
-    with st.form("fixed_form", clear_on_submit=True):
-        f1, f2, f3 = st.columns([2, 1, 1])
-        fname = f1.text_input("Name (e.g. Rent, SIP, Netflix)")
-        famt = f2.number_input("Amount (₹)", min_value=0.0, step=500.0)
-        fcat = f3.selectbox("Category", CATEGORIES)
-        fscope = st.radio("Apply to", ["Every month (carry forward)", f"Only {sel_month}"],
-                          horizontal=True, key="fx_scope")
-        if st.form_submit_button("Add") and fname and famt:
-            _recurring = fscope.startswith("Every month")
-            db.add_fixed_expense(fname, famt, fcat, month=sel_month, recurring=_recurring)
-            st.success(f"Added {fname} ({'recurring' if _recurring else 'this month only'}).")
-            st.rerun()
-    fixed = db.get_fixed_expenses(sel_month)
-    if fixed:
-        st.caption("Edit any value and click Save, or Remove to delete.")
-        hc1, hc2, hc3, _ = st.columns([3, 2, 2, 1])
-        hc1.caption("Name"); hc2.caption("Amount"); hc3.caption("Category")
-        edits = {}
-        for f in fixed:
-            c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
-            name = c1.text_input("Name", value=f["name"], key=f"fx_name_{f['id']}",
-                                 label_visibility="collapsed")
-            amt = c2.number_input("Amount", value=float(f["amount"]), min_value=0.0, step=500.0,
-                                  key=f"fx_amt_{f['id']}", label_visibility="collapsed")
-            cat_idx = CATEGORIES.index(f["category"]) if f["category"] in CATEGORIES else len(CATEGORIES) - 1
-            cat = c3.selectbox("Category", CATEGORIES, index=cat_idx,
-                               key=f"fx_cat_{f['id']}", label_visibility="collapsed")
-            edits[f["id"]] = (name, amt, cat)
-            if c4.button("Remove", key=f"del_fixed_{f['id']}"):
-                db.delete_fixed_expense(f["id"])
-                st.success(f"Removed {f['name']}.")
-                st.rerun()
-        if st.button("Save fixed expenses"):
-            for fid, (n, a, ct) in edits.items():
-                db.update_fixed_expense(fid, n, a, ct)
-            st.success("Fixed expenses updated.")
-            st.rerun()
-        st.markdown(f"### **Fixed cost per month: ₹{sum(a for _, (n, a, ct) in edits.items()):,.0f}**")
-
-    st.divider()
-    st.subheader("🔁 Suggested recurring expenses")
-    st.caption("Auto-detected from your history — merchants that recur ~monthly with a stable amount.")
-    all_txns = db.get_transactions()
-    existing_names = [f["name"] for f in db.get_fixed_expenses(sel_month)]
-    suggestions = recurring.detect_recurring(all_txns, min_months=2, existing_names=existing_names)
-    if not suggestions:
-        st.info("Nothing yet — import at least 2 months of statements to detect recurring expenses.")
-    else:
-        for s in suggestions:
-            c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
-            c1.markdown(f"**{s['name']}** · {s['category']}")
-            c2.write(f"~₹{s['amount']:,.0f}/mo")
-            c3.write(f"{s['months']} months · {s['count']}×")
-            if c4.button("Add", key=f"rec_{s['key']}"):
-                db.add_fixed_expense(s["name"], s["amount"], s["category"],
-                                     month=sel_month, recurring=True)
-                st.success(f"Added {s['name']} as a fixed expense.")
-                st.rerun()
-
 # ===================== NEEDS & WANTS =====================
 with tab_nw:
     st.subheader(f"⚖️ Needs & Wants — {sel_month}")
@@ -817,7 +674,7 @@ with tab_nw:
         mm2.metric("🛍️ Total Wants budget", f"₹{want_budget:,.0f}")
         mm3.metric("💰 Total Budget required", f"₹{need_budget + want_budget:,.0f}",
                    help="Needs budget + Wants budget")
-        st.caption("Set your budget per category below. See **📝 Dashboard (draft)** for spend, "
+        st.caption("Set your budget per category below. See **📊 Dashboard** for spend, "
                    "the Needs/Wants breakdown and the 50/30/20 split.")
 
         def _nw_section(title, cat_list):
@@ -852,281 +709,7 @@ with tab_nw:
 
 # ===================== DASHBOARD =====================
 with tab_dash:
-    st.subheader(f"Dashboard — {sel_month}")
-    txns = db.get_transactions(month=sel_month)
-    budgets = db.get_budgets(sel_month)
-    fixed = db.get_fixed_expenses(sel_month)
-    if not txns:
-        st.info("No data for this month.")
-    else:
-        summary = recommend.monthly_summary(txns, budgets, fixed)
-        monthly_budget = summary["total_budget"]
-        diff = (monthly_budget - summary["total_spend"]) if monthly_budget else None
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Monthly Budget", f"₹{monthly_budget:,.0f}" if monthly_budget else "—")
-        m2.metric("Spend", f"₹{summary['total_spend']:,.0f}", help="Excludes investments")
-        if diff is not None:
-            m3.metric("Budget left", f"₹{diff:,.0f}",
-                      delta="Excess" if diff >= 0 else "Deficit",
-                      delta_color="normal" if diff >= 0 else "inverse")
-        else:
-            m3.metric("Budget left", "—")
-        m4.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
-
-        # budget-used progress line (same as the draft dashboard)
-        if monthly_budget and monthly_budget > 0:
-            _dash_used = summary["total_spend"] / monthly_budget
-            st.progress(min(_dash_used, 1.0),
-                        text=f"Budget used — ₹{summary['total_spend']:,.0f} of ₹{monthly_budget:,.0f} "
-                             f"({_dash_used * 100:.0f}%)")
-            if _dash_used > 1:
-                st.caption(f":red[⚠️ ₹{summary['total_spend'] - monthly_budget:,.0f} over budget]")
-        _dash_income = summary.get("income") or summary.get("cash_in") or 0.0
-        if _dash_income:
-            st.caption(f"Income ₹{_dash_income:,.0f} · Invested ₹{summary['invested']:,.0f}")
-        if summary.get("self_transfer"):
-            st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
-                       f"₹{summary['self_transfer']:,.0f}")
-
-        # --- Credit-card outstanding per card (running balance: charges − payments, floored at 0) ---
-        cc = recommend.credit_card_outstanding(db.get_transactions())
-        _ICICI_PAY = ("https://retailnetbanking.icici.bank.in/login-page"
-                      "?utm_source=website&utm_medium=onelink&utm_campaign=home_home_na")
-        _PAY_LINK = {"ICICI": _ICICI_PAY}
-        st.markdown("💳 **Credit Card outstanding**")
-        # all cards on one line, e.g. "ICICI: ₹1,475 due   ·   HDFC: ₹590 due"
-        _parts = []
-        for card in cc["by_card"]:
-            _out = card["outstanding"]
-            if _out > 0:
-                _parts.append(f"**{card['card']}:** :red[₹{_out:,.0f} due]")
-            else:
-                _parts.append(f"**{card['card']}:** :green[₹0 — nothing due]")
-        ccl, ccr, _ccsp = st.columns([3, 1, 2], vertical_alignment="center")
-        ccl.markdown("&nbsp;&nbsp;" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(_parts))
-        if any(_PAY_LINK.get(c["card"]) for c in cc["by_card"]):   # Pay Now for ICICI
-            ccr.link_button("💸 Pay Now (ICICI)", _ICICI_PAY, use_container_width=True)
-        _cc_total = cc["total"]
-        if _cc_total > 0:
-            st.markdown(f"**Total outstanding (all cards): :red[₹{_cc_total:,.0f} due]**")
-        else:
-            st.markdown("**Total outstanding (all cards): :green[₹0 — nothing due]**")
-        st.caption("Per-card running balance (charges minus payments; partial payments reduce it; "
-                   "floored at ₹0).")
-
-        # month-on-month expenses trend (computed once; reused by the chart and the exports)
-        trend = []
-        for m in sorted(db.available_months()):
-            ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
-            trend.append({"month": m, "spend": ms["total_spend"]})
-
-        # --- Downloads (XLSX + PDF of this month's dashboard) ---
-        dl1, dl2, _dlsp = st.columns([1, 1, 3])
-        dl1.download_button(
-            "⬇️ Download XLSX",
-            data=export.dashboard_xlsx(summary, summary["by_category"], trend, sel_month),
-            file_name=f"paisapilot_{_profile}_{sel_month}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True)
-        dl2.download_button(
-            "⬇️ Download PDF",
-            data=export.dashboard_pdf(summary, summary["by_category"], trend, sel_month, profile=_pname),
-            file_name=f"paisapilot_{_profile}_{sel_month}.pdf",
-            mime="application/pdf",
-            use_container_width=True)
-
-        # --- Month-end forecast (current month only) ---
-        # Pace only variable day-to-day spend; fixed monthly costs AND large one-off purchases
-        # are added once (not extrapolated across the month).
-        fc = insights.month_end_forecast(summary["total_spend"], sel_month, monthly_budget,
-                                         txns=txns, fixed_expenses=fixed)
-        if fc:
-            msg = (f"📈 **Month-end forecast:** at this pace (day {fc['days_elapsed']}/"
-                   f"{fc['days_in_month']}), projected spend **₹{fc['projected']:,.0f}**")
-            if fc["over_budget"] is not None:
-                if fc["over_budget"] > 0:
-                    msg += f" — :red[₹{fc['over_budget']:,.0f} over budget]"
-                else:
-                    msg += f" — :green[₹{-fc['over_budget']:,.0f} under budget]"
-            st.markdown(msg)
-            cap = [f"paces variable spend (₹{fc['paced_variable']:,.0f} so far)",
-                   f"fixed costs ₹{fc['fixed_total']:,.0f} added once"]
-            if fc["oneoff_lump"]:
-                cap.append(f"large one-offs ₹{fc['oneoff_lump']:,.0f} added once (not extrapolated)")
-            st.caption("Forecast: " + "; ".join(cap) + ".")
-
-        cat_df = pd.DataFrame(summary["by_category"])
-        if not cat_df.empty:
-            st.markdown("**Spend by category**")
-            # split into fixed-cost categories vs variable (day-to-day) ones
-            _fixed_cats = {f["category"] for f in fixed}
-            cat_df["type"] = cat_df["category"].apply(
-                lambda c: "Fixed" if c in _fixed_cats else "Variable")
-            _var = cat_df[cat_df["type"] == "Variable"]
-            _fix = cat_df[cat_df["type"] == "Fixed"]
-            _FIX_COLOR, _VAR_COLOR = "#ff8c42", "#4c9be8"   # orange = fixed, blue = variable
-
-            _var_total = float(_var["spent"].sum())
-            _fix_total = float(_fix["spent"].sum())
-            vcol, fcol = st.columns(2)
-            with vcol:
-                st.markdown(f"🔵 **Variable (day-to-day) spend — ₹{_var_total:,.0f}**")
-                if not _var.empty:
-                    st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR)
-                else:
-                    st.caption("—")
-            with fcol:
-                st.markdown(f"🟠 **Fixed (monthly) spend — ₹{_fix_total:,.0f}**")
-                if not _fix.empty:
-                    st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR)
-                else:
-                    st.caption("—")
-
-            def _budget_row_color(row):
-                # colour the 'delta' cell by how close spend is to budget:
-                # red = over budget, amber = >=90% (approaching), green = comfortably under
-                b, s = row.get("budget"), row.get("spent")
-                style = ""
-                if b is not None and not pd.isna(b) and b > 0:
-                    ratio = (s or 0) / b
-                    if ratio > 1:
-                        style = "color: #ff4b4b"      # over budget
-                    elif ratio >= 0.9:
-                        style = "color: #e6a700"      # approaching 90%+
-                    else:
-                        style = "color: #2ecc71"      # under
-                return [style if col == "delta" else "" for col in row.index]
-
-            def _type_color(v):
-                return f"color: {_FIX_COLOR}" if v == "Fixed" else f"color: {_VAR_COLOR}"
-
-            styled = (cat_df[["category", "type", "spent", "budget", "delta"]].style
-                      .apply(_budget_row_color, axis=1)
-                      .map(_type_color, subset=["type"])
-                      .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
-            st.dataframe(styled, hide_index=True, use_container_width=True)
-
-        # month-on-month expenses chart (reuses `trend` computed above — spend only)
-        if len(trend) > 1:
-            st.markdown("**Month-on-month expenses**")
-            st.line_chart(pd.DataFrame(trend).set_index("month")["spend"])
-
-        # --- Spending calendar heatmap (selected month) ---
-        st.markdown("**🗓️ Spending calendar**")
-        _y, _m = map(int, sel_month.split("-"))
-        _daily = {}
-        for t in txns:
-            if t.get("ignored"):
-                continue
-            _cat = t.get("category") or ""
-            if (t["direction"] == "debit"
-                    and _cat not in recommend.EXCLUDED_CATEGORIES
-                    and _cat not in recommend.INVESTMENT_CATEGORIES):
-                _daily[t["txn_date"]] = _daily.get(t["txn_date"], 0.0) + t["amount"]
-        _wd_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-        _first_wd = date(_y, _m, 1).weekday()
-        _ndays = _calendar.monthrange(_y, _m)[1]
-        _cells = []
-        for _d in range(1, _ndays + 1):
-            _dt = date(_y, _m, _d)
-            _cells.append({
-                "day": _d,
-                "wname": _wd_names[_dt.weekday()],
-                "week": (_d + _first_wd - 1) // 7,
-                "spend": round(_daily.get(_dt.isoformat(), 0.0)),
-                "datestr": _dt.strftime("%a %d %b"),
-            })
-        _hdf = pd.DataFrame(_cells)
-        _base = alt.Chart(_hdf).encode(
-            x=alt.X("wname:O", title=None, sort=_wd_names,
-                    axis=alt.Axis(labelColor="#b9c0cf", domain=False, ticks=False, labelAngle=0)),
-            y=alt.Y("week:O", title=None, axis=None),
-        )
-        # green = low spend, amber = medium, red = high; ₹0 days a flat neutral (clearly empty)
-        _rects = _base.mark_rect(cornerRadius=5, stroke="#000000", strokeWidth=3).encode(
-            color=alt.condition(
-                alt.datum.spend == 0,
-                alt.value("#1c1c1e"),
-                alt.Color("spend:Q", title="Spend ₹",
-                          scale=alt.Scale(range=["#2ecc71", "#f4c20d", "#e74c3c"]),
-                          legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf")),
-            ),
-            tooltip=[alt.Tooltip("datestr:N", title="Day"),
-                     alt.Tooltip("spend:Q", title="Spend ₹", format=",")],
-        )
-        _labels = _base.mark_text(baseline="middle", fontSize=11, color="#e6e9ef").encode(
-            text="day:O")
-        st.altair_chart((_rects + _labels).properties(height=max(120, (_hdf["week"].max() + 1) * 46)),
-                        use_container_width=True)
-
-        # --- Top merchants & biggest transactions ---
-        _tm = recommend.top_merchants(txns, n=10)
-        _big = recommend.biggest_transactions(txns, n=5)
-        if _tm:
-            st.divider()
-            tmc, bgc = st.columns(2)
-            with tmc:
-                st.markdown("🏪 **Top merchants** — where your money went")
-                _tmdf = pd.DataFrame([
-                    {"Merchant": r["merchant"],
-                     "Spent": f"₹{r['total']:,.0f}",
-                     "Txns": r["count"]} for r in _tm
-                ])
-                st.dataframe(_tmdf, hide_index=True, use_container_width=True)
-            with bgc:
-                st.markdown("💥 **Biggest single transactions**")
-                _bgdf = pd.DataFrame([
-                    {"Date": r["date"], "Merchant": r["merchant"],
-                     "Amount": f"₹{r['amount']:,.0f}", "Category": r["category"]}
-                    for r in _big
-                ])
-                st.dataframe(_bgdf, hide_index=True, use_container_width=True)
-
-        # --- Unusual-spend alerts ---
-        flags = insights.unusual_transactions(db.get_transactions(), sel_month)
-        if flags:
-            with st.expander(f"⚠️ Unusual transactions this month ({len(flags)})", expanded=False):
-                for f in flags:
-                    st.write(f"• {f['date']} — ₹{f['amount']:,.0f} · {f['category']} · "
-                             f"{f['description']} — _{f['reason']}_")
-
-        # --- AI narrative insight + Money Coach (on demand) ---
-        st.divider()
-        _ai1, _ai2 = st.columns(2)
-        if _ai1.button("✨ Generate AI insight for this month", use_container_width=True):
-            trend_full = []
-            for m in sorted(db.available_months()):
-                ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
-                trend_full.append({"month": m, "spend": ms["total_spend"],
-                                   "cash_in": ms["cash_in"], "invested": ms["invested"]})
-            with st.spinner("Analyzing…"):
-                note = insights.narrative_insight(summary, trend_full)
-            if note:
-                st.markdown(note)
-            else:
-                st.info("Connect ANTHROPIC_API_KEY for AI insights.")
-        if _ai2.button("🧠 Money Coach — actionable tips", use_container_width=True):
-            # previous month's summary for category deltas
-            _months = sorted(db.available_months())
-            _idx = _months.index(sel_month) if sel_month in _months else -1
-            _prev_sum = None
-            if _idx > 0:
-                _pm = _months[_idx - 1]
-                _prev_sum = recommend.monthly_summary(
-                    db.get_transactions(month=_pm), db.get_budgets(_pm),
-                    db.get_fixed_expenses(_pm))
-            with st.spinner("Coaching…"):
-                tips = insights.money_coach(summary, _prev_sum,
-                                            recommend.top_merchants(txns, 6), sel_month)
-            if tips:
-                st.markdown("### 🧠 Money Coach")
-                st.markdown(tips)
-            else:
-                st.info("Connect ANTHROPIC_API_KEY for AI coaching.")
-
-# ===================== DASHBOARD (DRAFT) — Needs / Wants / Savings =====================
-with tab_draft:
-    st.subheader(f"📝 Dashboard (draft) — {sel_month}")
+    st.subheader(f"📊 Dashboard — {sel_month}")
     st.caption("Experimental view organised around Needs vs Wants (50 / 30). "
                "Classify categories in ⚙️ Config to populate it.")
     d_txns = db.get_transactions(month=sel_month)
@@ -1172,7 +755,7 @@ with tab_draft:
             if _used > 1:
                 st.caption(f":red[⚠️ ₹{total_spend - monthly_budget:,.0f} over budget]")
         else:
-            st.caption("Set a Monthly Budget in ⚙️ Config or 🎯 Budget & Fixed to track it here.")
+            st.caption("Set a Monthly Budget in ⚙️ Config to track it here.")
         st.caption(f"Income ₹{income:,.0f} · Invested ₹{invested:,.0f}")
 
         st.divider()
@@ -1265,6 +848,35 @@ with tab_draft:
             st.dataframe(pd.DataFrame([
                 {"Merchant": r["merchant"], "Spent": f"₹{r['total']:,.0f}", "Txns": r["count"]}
                 for r in d_tm]), hide_index=True, use_container_width=True)
+
+        # --- AI narrative insight + Money Coach (on demand) ---
+        st.divider()
+        _ai1, _ai2 = st.columns(2)
+        if _ai1.button("✨ Generate AI insight for this month", use_container_width=True):
+            _trend_full = []
+            for m in sorted(db.available_months()):
+                ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), d_fixed)
+                _trend_full.append({"month": m, "spend": ms["total_spend"],
+                                    "cash_in": ms["cash_in"], "invested": ms["invested"]})
+            with st.spinner("Analyzing…"):
+                note = insights.narrative_insight(d_sum, _trend_full)
+            st.markdown(note) if note else st.info("Connect ANTHROPIC_API_KEY for AI insights.")
+        if _ai2.button("🧠 Money Coach — actionable tips", use_container_width=True):
+            _months = sorted(db.available_months())
+            _idx = _months.index(sel_month) if sel_month in _months else -1
+            _prev_sum = None
+            if _idx > 0:
+                _pm = _months[_idx - 1]
+                _prev_sum = recommend.monthly_summary(
+                    db.get_transactions(month=_pm), db.get_budgets(_pm), db.get_fixed_expenses(_pm))
+            with st.spinner("Coaching…"):
+                tips = insights.money_coach(d_sum, _prev_sum,
+                                            recommend.top_merchants(d_txns, 6), sel_month)
+            if tips:
+                st.markdown("### 🧠 Money Coach")
+                st.markdown(tips)
+            else:
+                st.info("Connect ANTHROPIC_API_KEY for AI coaching.")
 
 # ===================== RECOMMENDATIONS =====================
 with tab_reco:
