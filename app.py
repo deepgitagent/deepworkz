@@ -811,10 +811,12 @@ with tab_nw:
         need_budget = sum(_eff_budget(c) for c in needs)
         want_budget = sum(_eff_budget(c) for c in wants)
 
-        # --- Totals on top: just the Needs & Wants budget (spend detail lives on the dashboard) ---
-        mm1, mm2 = st.columns(2)
+        # --- Totals on top: Needs + Wants budget, and their sum (total budget required) ---
+        mm1, mm2, mm3 = st.columns(3)
         mm1.metric("✅ Total Needs budget", f"₹{need_budget:,.0f}")
         mm2.metric("🛍️ Total Wants budget", f"₹{want_budget:,.0f}")
+        mm3.metric("💰 Total Budget required", f"₹{need_budget + want_budget:,.0f}",
+                   help="Needs budget + Wants budget")
         st.caption("Set your budget per category below. See **📝 Dashboard (draft)** for spend, "
                    "the Needs/Wants breakdown and the 50/30/20 split.")
 
