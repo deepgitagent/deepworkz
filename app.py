@@ -3,6 +3,7 @@
 Run:  streamlit run app.py
 """
 import io
+import os
 import calendar as _calendar
 from datetime import date
 
@@ -20,7 +21,13 @@ from finance.categorize import (
 )
 from finance.llm import have_llm
 
-st.set_page_config(page_title="PaisaPilot", page_icon="🧭", layout="wide")
+# Brand icon — used for the browser tab, login logo, and title bar
+_ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+_ICON_PATH = os.path.join(_ASSETS, "paisapilot-icon.png")
+_FAVICON_PATH = os.path.join(_ASSETS, "paisapilot-favicon.png")
+_PAGE_ICON = _FAVICON_PATH if os.path.exists(_FAVICON_PATH) else "🧭"
+
+st.set_page_config(page_title="PaisaPilot", page_icon=_PAGE_ICON, layout="wide")
 
 # Apple-style system UI font (San Francisco on macOS/iOS) + refined type rendering
 st.markdown(
@@ -43,29 +50,21 @@ st.markdown(
 )
 
 # ===================== LOGIN GATE (per-profile, isolated data) =====================
-_LOGO_SVG = """
-<div style="text-align:center; padding-top:5vh;">
-  <svg width="88" height="88" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#5b8def"/><stop offset="1" stop-color="#8a5cf6"/>
-      </linearGradient>
-    </defs>
-    <circle cx="50" cy="50" r="47" fill="url(#pg)"/>
-    <polygon points="50,20 58,50 50,44 42,50" fill="#ffffff"/>
-    <polygon points="50,80 42,50 50,56 58,50" fill="#cdd9f2"/>
-    <circle cx="50" cy="50" r="4.5" fill="#ffffff"/>
-  </svg>
-  <h1 style="margin:10px 0 0; font-size:2.3rem; font-weight:700; letter-spacing:0.5px;">PaisaPilot</h1>
-  <p style="color:#8a93a6; margin:4px 0 20px; font-size:1rem;">Your money, on autopilot.</p>
-</div>
-"""
+_TAGLINE_HTML = (
+    '<p style="color:#8a93a6; text-align:center; margin:4px 0 20px; font-size:1rem;">'
+    "Your money, on autopilot.</p>"
+)
 
 
 def _render_login():
     mid = st.columns([1, 1.25, 1])[1]
     with mid:
-        st.markdown(_LOGO_SVG, unsafe_allow_html=True)
+        if os.path.exists(_ICON_PATH):
+            _l, _c, _r = st.columns([1, 2, 1])
+            _c.image(_ICON_PATH, use_container_width=True)
+        else:
+            st.markdown("<h1 style='text-align:center;'>🧭 PaisaPilot</h1>", unsafe_allow_html=True)
+        st.markdown(_TAGLINE_HTML, unsafe_allow_html=True)
         profiles = auth.list_profiles()
 
         if profiles:
@@ -137,7 +136,12 @@ if _changes:
 # Use the dynamic category list (base + any LLM/user-created categories) across the UI.
 CATEGORIES = effective_categories()
 
-st.title("🧭 PaisaPilot")
+if os.path.exists(_ICON_PATH):
+    _ti, _tt = st.columns([1, 11], vertical_alignment="center")
+    _ti.image(_ICON_PATH, width=56)
+    _tt.title("PaisaPilot")
+else:
+    st.title("🧭 PaisaPilot")
 st.caption("Your money, on autopilot.")
 _pname = auth.list_profiles().get(_profile, {}).get("name", _profile)
 _sb1, _sb2 = st.sidebar.columns([2, 1])
