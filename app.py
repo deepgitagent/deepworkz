@@ -844,6 +844,18 @@ with tab_dash:
         else:
             m3.metric("Budget left", "—")
         m4.metric("Invested", f"₹{summary['invested']:,.0f}", help="Mutual funds, SIPs — saved, not spent")
+
+        # budget-used progress line (same as the draft dashboard)
+        if monthly_budget and monthly_budget > 0:
+            _dash_used = summary["total_spend"] / monthly_budget
+            st.progress(min(_dash_used, 1.0),
+                        text=f"Budget used — ₹{summary['total_spend']:,.0f} of ₹{monthly_budget:,.0f} "
+                             f"({_dash_used * 100:.0f}%)")
+            if _dash_used > 1:
+                st.caption(f":red[⚠️ ₹{summary['total_spend'] - monthly_budget:,.0f} over budget]")
+        _dash_income = summary.get("income") or summary.get("cash_in") or 0.0
+        if _dash_income:
+            st.caption(f"Income ₹{_dash_income:,.0f} · Invested ₹{summary['invested']:,.0f}")
         if summary.get("self_transfer"):
             st.caption(f"↔️ Self-transfers & card bill payments (ignored, not spend): "
                        f"₹{summary['self_transfer']:,.0f}")
