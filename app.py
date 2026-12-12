@@ -878,15 +878,11 @@ with tab_dash:
                              else "color: #e6a700" if ratio >= 0.9 else "color: #2ecc71")
                 return [style if col == "delta" else "" for col in row.index]
 
-            def _type_color(v):
-                return f"color: {_FIX_COLOR}" if v == "Fixed" else f"color: {_VAR_COLOR}"
-
             def _kind_color(v):
                 return {"Need": "color: #2ecc71", "Want": "color: #4c9be8"}.get(v, "color: #8a93a6")
 
-            styled = (cat_df[["category", "need/want", "type", "spent", "budget", "delta"]].style
+            styled = (cat_df[["category", "need/want", "spent", "budget", "delta"]].style
                       .apply(_budget_row_color, axis=1)
-                      .map(_type_color, subset=["type"])
                       .map(_kind_color, subset=["need/want"])
                       .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
             st.dataframe(styled, hide_index=True, use_container_width=True)
