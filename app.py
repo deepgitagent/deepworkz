@@ -139,9 +139,14 @@ CATEGORIES = effective_categories()
 if os.path.exists(_ICON_PATH):
     # logo already contains the PaisaPilot wordmark — show it alone, no duplicate text
     st.image(_ICON_PATH, width=300)
+    st.markdown(
+        "<p style='color:#8a93a6; margin:-1.2rem 0 0.6rem 0.3rem; font-size:0.9rem;'>"
+        "Your money, on autopilot.</p>",
+        unsafe_allow_html=True,
+    )
 else:
     st.title("🧭 PaisaPilot")
-st.caption("Your money, on autopilot.")
+    st.caption("Your money, on autopilot.")
 _pname = auth.list_profiles().get(_profile, {}).get("name", _profile)
 _sb1, _sb2 = st.sidebar.columns([2, 1])
 _sb1.caption(f"👤 {_pname}")
