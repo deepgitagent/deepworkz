@@ -1,11 +1,53 @@
 """Monthly summary + LLM-driven recommendations and a proposed next-month budget."""
 from collections import defaultdict
+from .categorize import extract_merchant
 from .llm import complete_json, complete_text, have_llm
 
 
 INVESTMENT_CATEGORIES = {"Investments"}
 # ignored entirely (both debit & credit): own-account moves and card bill payments
 EXCLUDED_CATEGORIES = {"Self Transfer", "Credit Card Payment"}
+
+
+def _real_spend_txns(txns):
+    """Debit transactions that count as real spend — excludes ignored rows, self-transfers,
+    card bill payments and investments (same basis as monthly_summary's total_spend)."""
+    out = []
+    for t in txns:
+        if t.get("ignored"):
+            continue
+        if t["direction"] != "debit":
+            continue
+        cat = t.get("category") or "Miscellaneous"
+        if cat in EXCLUDED_CATEGORIES or cat in INVESTMENT_CATEGORIES:
+            continue
+        out.append(t)
+    return out
+
+
+def top_merchants(txns, n=10):
+    """Top merchants by total spend this period. Returns [{merchant, total, count}]."""
+    agg = defaultdict(lambda: {"total": 0.0, "count": 0})
+    for t in _real_spend_txns(txns):
+        name = (extract_merchant(t.get("description", "")) or "Unknown").title()
+        agg[name]["total"] += t["amount"]
+        agg[name]["count"] += 1
+    rows = [{"merchant": m, "total": round(v["total"], 2), "count": v["count"]}
+            for m, v in agg.items()]
+    rows.sort(key=lambda r: -r["total"])
+    return rows[:n]
+
+
+def biggest_transactions(txns, n=5):
+    """The n largest single spend transactions this period."""
+    rows = sorted(_real_spend_txns(txns), key=lambda t: -t["amount"])[:n]
+    return [{
+        "merchant": (extract_merchant(t.get("description", "")) or "Unknown").title(),
+        "description": t.get("description", ""),
+        "amount": round(t["amount"], 2),
+        "date": t.get("txn_date", ""),
+        "category": t.get("category") or "Miscellaneous",
+    } for t in rows]
 
 
 def monthly_summary(txns, budgets, fixed_expenses):

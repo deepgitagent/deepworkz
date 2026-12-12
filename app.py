@@ -831,6 +831,29 @@ with tab_dash:
         st.altair_chart((_rects + _labels).properties(height=max(120, (_hdf["week"].max() + 1) * 46)),
                         use_container_width=True)
 
+        # --- Top merchants & biggest transactions ---
+        _tm = recommend.top_merchants(txns, n=10)
+        _big = recommend.biggest_transactions(txns, n=5)
+        if _tm:
+            st.divider()
+            tmc, bgc = st.columns(2)
+            with tmc:
+                st.markdown("🏪 **Top merchants** — where your money went")
+                _tmdf = pd.DataFrame([
+                    {"Merchant": r["merchant"],
+                     "Spent": f"₹{r['total']:,.0f}",
+                     "Txns": r["count"]} for r in _tm
+                ])
+                st.dataframe(_tmdf, hide_index=True, use_container_width=True)
+            with bgc:
+                st.markdown("💥 **Biggest single transactions**")
+                _bgdf = pd.DataFrame([
+                    {"Date": r["date"], "Merchant": r["merchant"],
+                     "Amount": f"₹{r['amount']:,.0f}", "Category": r["category"]}
+                    for r in _big
+                ])
+                st.dataframe(_bgdf, hide_index=True, use_container_width=True)
+
         # --- Unusual-spend alerts ---
         flags = insights.unusual_transactions(db.get_transactions(), sel_month)
         if flags:
