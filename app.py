@@ -841,13 +841,121 @@ with tab_dash:
             st.markdown(_fm)
 
         st.divider()
-        # --- Top merchants (reuse) ---
-        d_tm = recommend.top_merchants(d_txns, n=8)
-        if d_tm:
-            st.markdown("🏪 **Top merchants this month**")
-            st.dataframe(pd.DataFrame([
-                {"Merchant": r["merchant"], "Spent": f"₹{r['total']:,.0f}", "Txns": r["count"]}
-                for r in d_tm]), hide_index=True, use_container_width=True)
+        # --- Spend by category (Need/Want · Fixed/Variable · budget vs spent) ---
+        cat_df = pd.DataFrame(d_sum["by_category"])
+        if not cat_df.empty:
+            st.markdown("**Spend by category**")
+            _fixed_cats = {f["category"] for f in d_fixed}
+            cat_df["type"] = cat_df["category"].apply(
+                lambda c: "Fixed" if c in _fixed_cats else "Variable")
+            cat_df["need/want"] = cat_df["category"].map(
+                lambda c: {"need": "Need", "want": "Want"}.get(d_kinds.get(c), "—"))
+            _var = cat_df[cat_df["type"] == "Variable"]
+            _fix = cat_df[cat_df["type"] == "Fixed"]
+            _FIX_COLOR, _VAR_COLOR = "#ff8c42", "#4c9be8"   # orange = fixed, blue = variable
+            _var_total, _fix_total = float(_var["spent"].sum()), float(_fix["spent"].sum())
+            vcol, fcol = st.columns(2)
+            with vcol:
+                st.markdown(f"🔵 **Variable (day-to-day) — ₹{_var_total:,.0f}**")
+                st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR) \
+                    if not _var.empty else st.caption("—")
+            with fcol:
+                st.markdown(f"🟠 **Fixed (monthly) — ₹{_fix_total:,.0f}**")
+                st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR) \
+                    if not _fix.empty else st.caption("—")
+
+            def _budget_row_color(row):
+                # colour the 'delta' cell: red = over, amber = >=90%, green = under
+                b, s = row.get("budget"), row.get("spent")
+                style = ""
+                if b is not None and not pd.isna(b) and b > 0:
+                    ratio = (s or 0) / b
+                    style = ("color: #ff4b4b" if ratio > 1
+                             else "color: #e6a700" if ratio >= 0.9 else "color: #2ecc71")
+                return [style if col == "delta" else "" for col in row.index]
+
+            def _type_color(v):
+                return f"color: {_FIX_COLOR}" if v == "Fixed" else f"color: {_VAR_COLOR}"
+
+            def _kind_color(v):
+                return {"Need": "color: #2ecc71", "Want": "color: #4c9be8"}.get(v, "color: #8a93a6")
+
+            styled = (cat_df[["category", "need/want", "type", "spent", "budget", "delta"]].style
+                      .apply(_budget_row_color, axis=1)
+                      .map(_type_color, subset=["type"])
+                      .map(_kind_color, subset=["need/want"])
+                      .format({"spent": "{:.2f}", "budget": "{:.2f}", "delta": "{:.2f}"}, na_rep=""))
+            st.dataframe(styled, hide_index=True, use_container_width=True)
+
+        # --- Month-on-month expenses ---
+        _trend = []
+        for m in sorted(db.available_months()):
+            _ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), d_fixed)
+            _trend.append({"month": m, "spend": _ms["total_spend"]})
+        if len(_trend) > 1:
+            st.markdown("**Month-on-month expenses**")
+            st.line_chart(pd.DataFrame(_trend).set_index("month")["spend"])
+
+        # --- Spending calendar heatmap ---
+        st.markdown("**🗓️ Spending calendar**")
+        _y, _m = map(int, sel_month.split("-"))
+        _daily = {}
+        for t in d_txns:
+            if t.get("ignored"):
+                continue
+            _cat = t.get("category") or ""
+            if (t["direction"] == "debit"
+                    and _cat not in recommend.EXCLUDED_CATEGORIES
+                    and _cat not in recommend.INVESTMENT_CATEGORIES):
+                _daily[t["txn_date"]] = _daily.get(t["txn_date"], 0.0) + t["amount"]
+        _wd_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        _first_wd = date(_y, _m, 1).weekday()
+        _ndays = _calendar.monthrange(_y, _m)[1]
+        _cells = []
+        for _d in range(1, _ndays + 1):
+            _dt = date(_y, _m, _d)
+            _cells.append({
+                "day": _d, "wname": _wd_names[_dt.weekday()],
+                "week": (_d + _first_wd - 1) // 7,
+                "spend": round(_daily.get(_dt.isoformat(), 0.0)),
+                "datestr": _dt.strftime("%a %d %b"),
+            })
+        _hdf = pd.DataFrame(_cells)
+        _cbase = alt.Chart(_hdf).encode(
+            x=alt.X("wname:O", title=None, sort=_wd_names,
+                    axis=alt.Axis(labelColor="#b9c0cf", domain=False, ticks=False, labelAngle=0)),
+            y=alt.Y("week:O", title=None, axis=None),
+        )
+        _crects = _cbase.mark_rect(cornerRadius=5, stroke="#000000", strokeWidth=3).encode(
+            color=alt.condition(
+                alt.datum.spend == 0, alt.value("#1c1c1e"),
+                alt.Color("spend:Q", title="Spend ₹",
+                          scale=alt.Scale(range=["#2ecc71", "#f4c20d", "#e74c3c"]),
+                          legend=alt.Legend(labelColor="#b9c0cf", titleColor="#b9c0cf"))),
+            tooltip=[alt.Tooltip("datestr:N", title="Day"),
+                     alt.Tooltip("spend:Q", title="Spend ₹", format=",")],
+        )
+        _clabels = _cbase.mark_text(baseline="middle", fontSize=11, color="#e6e9ef").encode(text="day:O")
+        st.altair_chart((_crects + _clabels).properties(height=max(120, (_hdf["week"].max() + 1) * 46)),
+                        use_container_width=True)
+
+        st.divider()
+        # --- Top merchants & biggest transactions ---
+        _tm = recommend.top_merchants(d_txns, n=10)
+        _big = recommend.biggest_transactions(d_txns, n=5)
+        if _tm:
+            tmc, bgc = st.columns(2)
+            with tmc:
+                st.markdown("🏪 **Top merchants** — where your money went")
+                st.dataframe(pd.DataFrame([
+                    {"Merchant": r["merchant"], "Spent": f"₹{r['total']:,.0f}", "Txns": r["count"]}
+                    for r in _tm]), hide_index=True, use_container_width=True)
+            with bgc:
+                st.markdown("💥 **Biggest single transactions**")
+                st.dataframe(pd.DataFrame([
+                    {"Date": r["date"], "Merchant": r["merchant"],
+                     "Amount": f"₹{r['amount']:,.0f}", "Category": r["category"]}
+                    for r in _big]), hide_index=True, use_container_width=True)
 
         # --- AI narrative insight + Money Coach (on demand) ---
         st.divider()
