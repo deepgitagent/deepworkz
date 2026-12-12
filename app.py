@@ -184,7 +184,7 @@ with tab_config:
     # all categories that show up in Budget & Fixed: budgetable non-fixed cats + fixed cats
     _no_budget_cfg = {"Income", "Self Transfer", "Credit Card Payment"}
     _always_cfg = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
-                   "Pet Expense", "Petrol/Diesel", "Personal Care", "Broadband"}
+                   "Pet Expense", "Transport", "Personal Care", "Broadband"}
     _used_cfg = {t["category"] for t in db.get_transactions() if t.get("category")}
     _custom_cfg = set(db.get_custom_categories())
     _hidden_cfg = set(db.get_hidden_categories())
@@ -621,7 +621,7 @@ with tab_budget:
 
     _no_budget = {"Income", "Self Transfer", "Credit Card Payment"}
     always = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
-              "Pet Expense", "Petrol/Diesel", "Personal Care", "Broadband"}
+              "Pet Expense", "Transport", "Personal Care", "Broadband"}
     used = {t["category"] for t in db.get_transactions() if t.get("category")}
     _custom = set(db.get_custom_categories())
     _hidden = set(db.get_hidden_categories())

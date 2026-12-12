@@ -129,21 +129,22 @@ def init_db():
                   "WHERE category='Other' AND month NOT IN "
                   "(SELECT month FROM budgets WHERE category='Miscellaneous')")
 
-        # migration: rename "Transport" -> "Petrol/Diesel" (idempotent)
-        c.execute("UPDATE transactions   SET category='Petrol/Diesel' WHERE category='Transport'")
-        c.execute("UPDATE fixed_expenses SET category='Petrol/Diesel' WHERE category='Transport'")
-        c.execute("UPDATE learned_categories SET category='Petrol/Diesel' WHERE category='Transport'")
-        c.execute("UPDATE OR REPLACE category_kinds SET category='Petrol/Diesel' WHERE category='Transport'")
-        c.execute("UPDATE budgets SET category='Petrol/Diesel' "
-                  "WHERE category='Transport' AND month NOT IN "
-                  "(SELECT month FROM budgets WHERE category='Petrol/Diesel')")
-        c.execute("UPDATE custom_categories SET name='Petrol/Diesel' WHERE name='Transport'")
-        c.execute("UPDATE hidden_categories SET name='Petrol/Diesel' WHERE name='Transport'")
+        # migration: category is "Transport" (fuel + commute); undo the brief "Petrol/Diesel"
+        # rename for anyone who already restarted on that version (idempotent, no-op otherwise)
+        c.execute("UPDATE transactions   SET category='Transport' WHERE category='Petrol/Diesel'")
+        c.execute("UPDATE fixed_expenses SET category='Transport' WHERE category='Petrol/Diesel'")
+        c.execute("UPDATE learned_categories SET category='Transport' WHERE category='Petrol/Diesel'")
+        c.execute("UPDATE OR REPLACE category_kinds SET category='Transport' WHERE category='Petrol/Diesel'")
+        c.execute("UPDATE budgets SET category='Transport' "
+                  "WHERE category='Petrol/Diesel' AND month NOT IN "
+                  "(SELECT month FROM budgets WHERE category='Transport')")
+        c.execute("UPDATE custom_categories SET name='Transport' WHERE name='Petrol/Diesel'")
+        c.execute("UPDATE hidden_categories SET name='Transport' WHERE name='Petrol/Diesel'")
         # seed the requested Need/Want tags ONCE (force), then leave the user free to re-tag later
         c.execute("CREATE TABLE IF NOT EXISTS schema_flags (key TEXT PRIMARY KEY)")
         if not c.execute("SELECT 1 FROM schema_flags WHERE key='nw_seed_v1'").fetchone():
             _nw_now = datetime.utcnow().isoformat()
-            c.execute("INSERT INTO category_kinds (category, kind, updated_at) VALUES ('Petrol/Diesel','need',?) "
+            c.execute("INSERT INTO category_kinds (category, kind, updated_at) VALUES ('Transport','need',?) "
                       "ON CONFLICT(category) DO UPDATE SET kind='need', updated_at=excluded.updated_at", (_nw_now,))
             c.execute("INSERT INTO category_kinds (category, kind, updated_at) VALUES ('Travel','want',?) "
                       "ON CONFLICT(category) DO UPDATE SET kind='want', updated_at=excluded.updated_at", (_nw_now,))
