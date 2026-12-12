@@ -806,14 +806,39 @@ with tab_nw:
         uncl_spend = sum(spent_by_cat.get(c, 0.0) for c in unclassified)
         tot = need_spend + want_spend + uncl_spend
 
-        mm1, mm2, mm3 = st.columns(3)
-        mm1.metric("✅ Needs spend", f"₹{need_spend:,.0f}",
-                   f"{need_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
-        mm2.metric("🛍️ Wants spend", f"₹{want_spend:,.0f}",
-                   f"{want_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
-        mm3.metric("❓ Unclassified", f"₹{uncl_spend:,.0f}",
-                   f"{uncl_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
-        st.caption("Rule-of-thumb split: ~50% Needs · ~30% Wants · ~20% savings.")
+        # effective per-category budget (carry forward from the most recent prior month)
+        def _eff_budget(c):
+            if c in nw_budgets:
+                return float(nw_budgets[c])
+            p = db.latest_budget(c, sel_month)
+            return float(p) if p is not None else 0.0
+
+        need_budget = sum(_eff_budget(c) for c in needs)
+        want_budget = sum(_eff_budget(c) for c in wants)
+
+        # --- Totals on top: Budget · Spent · Left for each bucket ---
+        ncol, wcol = st.columns(2)
+        with ncol:
+            st.markdown("#### ✅ Needs")
+            a, b, d = st.columns(3)
+            a.metric("Budget", f"₹{need_budget:,.0f}")
+            b.metric("Spent", f"₹{need_spend:,.0f}")
+            _nl = need_budget - need_spend
+            d.metric("Left", f"₹{_nl:,.0f}", delta="Under" if _nl >= 0 else "Over",
+                     delta_color="normal" if _nl >= 0 else "inverse")
+        with wcol:
+            st.markdown("#### 🛍️ Wants")
+            a, b, d = st.columns(3)
+            a.metric("Budget", f"₹{want_budget:,.0f}")
+            b.metric("Spent", f"₹{want_spend:,.0f}")
+            _wl = want_budget - want_spend
+            d.metric("Left", f"₹{_wl:,.0f}", delta="Under" if _wl >= 0 else "Over",
+                     delta_color="normal" if _wl >= 0 else "inverse")
+        _share = (f"Spend split — Needs {need_spend / tot * 100:.0f}% · "
+                  f"Wants {want_spend / tot * 100:.0f}%"
+                  f"{f' · Unclassified ₹{uncl_spend:,.0f}' if uncl_spend else ''}") if tot else ""
+        st.caption((_share + "  ·  " if _share else "")
+                   + "Rule-of-thumb: ~50% Needs · ~30% Wants · ~20% savings.")
 
         def _nw_section(title, cat_list):
             st.markdown(f"### {title}")
