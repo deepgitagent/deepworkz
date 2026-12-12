@@ -167,9 +167,9 @@ db.seed_month_from_previous(sel_month)   # replicate the budget template into ne
 db.seed_fixed_from_previous(sel_month)   # carry recurring fixed costs forward into new months
 st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
 
-tab_config, tab_upload, tab_budget, tab_nw, tab_dash, tab_reco = st.tabs(
+tab_config, tab_upload, tab_budget, tab_nw, tab_dash, tab_draft, tab_reco = st.tabs(
     ["⚙️ Config", "📥 Import", "🎯 Budget & Fixed", "⚖️ Needs & Wants",
-     "📊 Dashboard", "💡 Recommendations"]
+     "📊 Dashboard", "📝 Dashboard (draft)", "💡 Recommendations"]
 )
 
 # ===================== CONFIG — classify categories as Need / Want =====================
@@ -1083,6 +1083,134 @@ with tab_dash:
                 st.markdown(tips)
             else:
                 st.info("Connect ANTHROPIC_API_KEY for AI coaching.")
+
+# ===================== DASHBOARD (DRAFT) — Needs / Wants / Savings =====================
+with tab_draft:
+    st.subheader(f"📝 Dashboard (draft) — {sel_month}")
+    st.caption("Experimental view built around the 50/30/20 rule — Needs / Wants / Savings. "
+               "Classify categories in ⚙️ Config to populate it.")
+    d_txns = db.get_transactions(month=sel_month)
+    d_budgets = db.get_budgets(sel_month)
+    d_fixed = db.get_fixed_expenses(sel_month)
+    d_kinds = db.get_category_kinds()
+    if not d_txns:
+        st.info("No data for this month.")
+    else:
+        d_sum = recommend.monthly_summary(d_txns, d_budgets, d_fixed)
+        d_spent_by_cat = {r["category"]: r["spent"] for r in d_sum["by_category"]}
+        d_cats = set(d_spent_by_cat) | set(d_kinds)
+        d_needs = sorted(c for c in d_cats if d_kinds.get(c) == "need")
+        d_wants = sorted(c for c in d_cats if d_kinds.get(c) == "want")
+        d_uncl = sorted(c for c in d_cats if c not in d_kinds and d_spent_by_cat.get(c, 0) > 0)
+        need_sp = sum(d_spent_by_cat.get(c, 0.0) for c in d_needs)
+        want_sp = sum(d_spent_by_cat.get(c, 0.0) for c in d_wants)
+        uncl_sp = sum(d_spent_by_cat.get(c, 0.0) for c in d_uncl)
+        total_spend = d_sum["total_spend"]
+        income = d_sum["income"] or d_sum["cash_in"]
+        invested = d_sum["invested"]
+        sav = (income - total_spend) if income else None   # savings incl. investments
+
+        # --- Top KPIs ---
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Income", f"₹{income:,.0f}" if income else "—")
+        k2.metric("Spend", f"₹{total_spend:,.0f}", help="Excludes investments & transfers")
+        k3.metric("Invested", f"₹{invested:,.0f}")
+        k4.metric("Savings", f"₹{sav:,.0f}" if sav is not None else "—",
+                  help="Income − Spend (includes what you invested)")
+
+        st.divider()
+        # --- 50 / 30 / 20 split ---
+        st.markdown("### ⚖️ Needs · Wants · Savings — 50 / 30 / 20")
+        base = income if income else total_spend
+        if base <= 0:
+            st.info("Set this month's income (Budget tab) to compare against the 50/30/20 target.")
+        else:
+            _sav = max((income - total_spend), 0.0) if income else 0.0
+            n_pct, w_pct, s_pct = need_sp / base * 100, want_sp / base * 100, _sav / base * 100
+            c1, c2, c3 = st.columns(3)
+            c1.metric("✅ Needs", f"₹{need_sp:,.0f}", f"{n_pct:.0f}% · target 50%", delta_color="off")
+            c2.metric("🛍️ Wants", f"₹{want_sp:,.0f}", f"{w_pct:.0f}% · target 30%", delta_color="off")
+            c3.metric("🐖 Savings", f"₹{_sav:,.0f}", f"{s_pct:.0f}% · target 20%", delta_color="off")
+
+            _rows = [
+                {"bar": "Actual", "part": "Needs",   "pct": n_pct, "order": 0},
+                {"bar": "Actual", "part": "Wants",   "pct": w_pct, "order": 1},
+                {"bar": "Actual", "part": "Savings", "pct": max(s_pct, 0), "order": 2},
+                {"bar": "Target", "part": "Needs",   "pct": 50, "order": 0},
+                {"bar": "Target", "part": "Wants",   "pct": 30, "order": 1},
+                {"bar": "Target", "part": "Savings", "pct": 20, "order": 2},
+            ]
+            if uncl_sp > 0:
+                _rows.append({"bar": "Actual", "part": "Unclassified",
+                              "pct": uncl_sp / base * 100, "order": 3})
+            _bdf = pd.DataFrame(_rows)
+            _cmap = {"Needs": "#2ecc71", "Wants": "#4c9be8",
+                     "Savings": "#f4c20d", "Unclassified": "#8a93a6"}
+            _chart = alt.Chart(_bdf).mark_bar().encode(
+                x=alt.X("pct:Q", title="% of income", stack="zero",
+                        axis=alt.Axis(labelColor="#b9c0cf", titleColor="#b9c0cf")),
+                y=alt.Y("bar:N", title=None, sort=["Actual", "Target"],
+                        axis=alt.Axis(labelColor="#b9c0cf")),
+                color=alt.Color("part:N",
+                                scale=alt.Scale(domain=list(_cmap), range=list(_cmap.values())),
+                                legend=alt.Legend(title=None, orient="bottom", labelColor="#b9c0cf")),
+                order=alt.Order("order:Q"),
+                tooltip=[alt.Tooltip("part:N", title="Bucket"),
+                         alt.Tooltip("pct:Q", format=".0f", title="%")],
+            ).properties(height=130)
+            st.altair_chart(_chart, use_container_width=True)
+            if uncl_sp > 0:
+                st.caption(f"❓ ₹{uncl_sp:,.0f} unclassified — tag it in ⚙️ Config for an accurate split.")
+
+        st.divider()
+        # --- Needs vs Wants breakdown by category ---
+        nb, wb = st.columns(2)
+        with nb:
+            st.markdown(f"#### ✅ Needs — ₹{need_sp:,.0f}")
+            _nd = pd.DataFrame([{"category": c, "spent": d_spent_by_cat.get(c, 0.0)}
+                                for c in d_needs if d_spent_by_cat.get(c, 0) > 0])
+            if not _nd.empty:
+                st.bar_chart(_nd.set_index("category")["spent"], color="#2ecc71")
+            else:
+                st.caption("No need-spend yet.")
+        with wb:
+            st.markdown(f"#### 🛍️ Wants — ₹{want_sp:,.0f}")
+            _wd = pd.DataFrame([{"category": c, "spent": d_spent_by_cat.get(c, 0.0)}
+                                for c in d_wants if d_spent_by_cat.get(c, 0) > 0])
+            if not _wd.empty:
+                st.bar_chart(_wd.set_index("category")["spent"], color="#4c9be8")
+            else:
+                st.caption("No want-spend yet.")
+
+        st.divider()
+        # --- Credit card outstanding (reuse) ---
+        d_cc = recommend.credit_card_outstanding(db.get_transactions())
+        st.markdown("💳 **Credit Card outstanding**")
+        _dparts = [f"**{card['card']}:** " +
+                   (f":red[₹{card['outstanding']:,.0f} due]" if card["outstanding"] > 0 else ":green[₹0]")
+                   for card in d_cc["by_card"]]
+        st.markdown("&nbsp;&nbsp;" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(_dparts)
+                    if _dparts else "_No cards tracked._")
+
+        # --- Month-end forecast (reuse) ---
+        d_fc = insights.month_end_forecast(total_spend, sel_month, d_sum["total_budget"],
+                                           txns=d_txns, fixed_expenses=d_fixed)
+        if d_fc:
+            _fm = (f"📈 **Month-end forecast:** projected spend **₹{d_fc['projected']:,.0f}** "
+                   f"(day {d_fc['days_elapsed']}/{d_fc['days_in_month']})")
+            if d_fc["over_budget"] is not None:
+                _fm += (f" — :red[₹{d_fc['over_budget']:,.0f} over budget]" if d_fc["over_budget"] > 0
+                        else f" — :green[₹{-d_fc['over_budget']:,.0f} under budget]")
+            st.markdown(_fm)
+
+        st.divider()
+        # --- Top merchants (reuse) ---
+        d_tm = recommend.top_merchants(d_txns, n=8)
+        if d_tm:
+            st.markdown("🏪 **Top merchants this month**")
+            st.dataframe(pd.DataFrame([
+                {"Merchant": r["merchant"], "Spent": f"₹{r['total']:,.0f}", "Txns": r["count"]}
+                for r in d_tm]), hide_index=True, use_container_width=True)
 
 # ===================== RECOMMENDATIONS =====================
 with tab_reco:
