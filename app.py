@@ -197,16 +197,52 @@ with tab_config:
         and (c in _used_cfg or c in _always_cfg or c in _custom_cfg or c in _allbudgets_cfg)
     })
 
+    # ---------- Add / Remove a category (shared with Budget & Fixed) ----------
+    with st.expander("➕ Add / 🗑 Remove a category"):
+        st.caption("Categories added here also appear in Budget & Fixed. "
+                   "Removing hides it everywhere and clears its Need/Want tag.")
+        ca1, ca2 = st.columns(2)
+        with ca1:
+            _newcat = st.text_input("New category name", key="cfg_newcat")
+            _newkind = st.radio("Classify the new category as", ["Need", "Want", "— decide later"],
+                                horizontal=True, key="cfg_newkind")
+            if st.button("➕ Add category", key="cfg_addcat"):
+                if _newcat.strip():
+                    nm = _newcat.strip()
+                    db.add_custom_category(nm)
+                    db.unhide_category(nm)
+                    db.set_category_kind(nm, {"Need": "need", "Want": "want"}.get(_newkind))
+                    st.success(f"Added “{nm}”.")
+                    st.rerun()
+                else:
+                    st.warning("Enter a category name.")
+        with ca2:
+            _removable = sorted(set(_budget_cats_cfg) | set(_fixed_cats_cfg))
+            if _removable:
+                _rc = st.selectbox("Remove a category", _removable, key="cfg_rmcat")
+                st.caption("Hides it from budget & pickers and clears its tag. "
+                           "Existing transactions keep their label.")
+                if st.button("🗑 Remove category", key="cfg_rmbtn"):
+                    db.hide_category(_rc)
+                    db.delete_custom_category(_rc)
+                    db.delete_budget(None, _rc)
+                    db.set_category_kind(_rc, None)   # clear its Need/Want tag
+                    st.success(f"Removed “{_rc}”.")
+                    st.rerun()
+            else:
+                st.caption("No categories to remove.")
+
     def _kind_row(cat, prefix):
-        col1, col2 = st.columns([3, 2], vertical_alignment="center")
+        col1, col2 = st.columns([3, 3], vertical_alignment="center")
         col1.markdown(f"**{cat}**")
         cur = _kinds.get(cat)
-        idx = {"need": 0, "want": 1}.get(cur, None)
-        pick = col2.radio(cat, ["Need", "Want"], index=idx, horizontal=True,
+        opts = ["Need", "Want", "— unset"]
+        idx = {"need": 0, "want": 1}.get(cur, 2)
+        pick = col2.radio(cat, opts, index=idx, horizontal=True,
                           key=f"{prefix}_kind_{cat}", label_visibility="collapsed")
-        new = {"Need": "need", "Want": "want"}.get(pick)
+        new = {"Need": "need", "Want": "want", "— unset": None}.get(pick)
         if new != cur:
-            db.set_category_kind(cat, new)
+            db.set_category_kind(cat, new)   # None clears the classification
             st.rerun()
 
     _unset = [c for c in (_budget_cats_cfg + _fixed_cats_cfg) if c not in _kinds]
