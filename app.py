@@ -1110,17 +1110,36 @@ with tab_draft:
         invested = d_sum["invested"]
         sav = (income - total_spend) if income else None   # savings incl. investments
 
-        # --- Top KPIs ---
+        # --- Top KPIs (budget-focused) ---
+        monthly_budget = d_sum["total_budget"]
+        budget_left = (monthly_budget - total_spend) if monthly_budget else None
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Income", f"₹{income:,.0f}" if income else "—")
+        k1.metric("Monthly Budget", f"₹{monthly_budget:,.0f}" if monthly_budget else "—")
         k2.metric("Spend", f"₹{total_spend:,.0f}", help="Excludes investments & transfers")
-        k3.metric("Invested", f"₹{invested:,.0f}")
+        k3.metric("Budget left", f"₹{budget_left:,.0f}" if budget_left is not None else "—",
+                  delta=("Under budget" if budget_left >= 0 else "Over budget")
+                        if budget_left is not None else None,
+                  delta_color=("normal" if (budget_left or 0) >= 0 else "inverse"))
         k4.metric("Savings", f"₹{sav:,.0f}" if sav is not None else "—",
                   help="Income − Spend (includes what you invested)")
+
+        # budget progress bar — clear at-a-glance "how much of the budget is used"
+        if monthly_budget and monthly_budget > 0:
+            _used = total_spend / monthly_budget
+            st.progress(min(_used, 1.0),
+                        text=f"Budget used — ₹{total_spend:,.0f} of ₹{monthly_budget:,.0f} "
+                             f"({_used * 100:.0f}%)")
+            if _used > 1:
+                st.caption(f":red[⚠️ ₹{total_spend - monthly_budget:,.0f} over budget]")
+        else:
+            st.caption("Set a Monthly Budget in ⚙️ Config or 🎯 Budget & Fixed to track it here.")
+        st.caption(f"Income ₹{income:,.0f} · Invested ₹{invested:,.0f}")
 
         st.divider()
         # --- 50 / 30 / 20 split ---
         st.markdown("### ⚖️ Needs · Wants · Savings — 50 / 30 / 20")
+        st.caption("Guideline: of your income, ~50% on Needs, ~30% on Wants, ~20% to Savings. "
+                   "Top bar = your actual split · bottom bar = the target.")
         base = income if income else total_spend
         if base <= 0:
             st.info("Set this month's income (Budget tab) to compare against the 50/30/20 target.")
