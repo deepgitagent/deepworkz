@@ -857,12 +857,16 @@ with tab_dash:
             vcol, fcol = st.columns(2)
             with vcol:
                 st.markdown(f"🔵 **Variable (day-to-day) — ₹{_var_total:,.0f}**")
-                st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR) \
-                    if not _var.empty else st.caption("—")
+                if not _var.empty:
+                    st.bar_chart(_var.set_index("category")["spent"], color=_VAR_COLOR)
+                else:
+                    st.caption("—")
             with fcol:
                 st.markdown(f"🟠 **Fixed (monthly) — ₹{_fix_total:,.0f}**")
-                st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR) \
-                    if not _fix.empty else st.caption("—")
+                if not _fix.empty:
+                    st.bar_chart(_fix.set_index("category")["spent"], color=_FIX_COLOR)
+                else:
+                    st.caption("—")
 
             def _budget_row_color(row):
                 # colour the 'delta' cell: red = over, amber = >=90%, green = under
@@ -968,7 +972,10 @@ with tab_dash:
                                     "cash_in": ms["cash_in"], "invested": ms["invested"]})
             with st.spinner("Analyzing…"):
                 note = insights.narrative_insight(d_sum, _trend_full)
-            st.markdown(note) if note else st.info("Connect ANTHROPIC_API_KEY for AI insights.")
+            if note:
+                st.markdown(note)
+            else:
+                st.info("Connect ANTHROPIC_API_KEY for AI insights.")
         if _ai2.button("🧠 Money Coach — actionable tips", use_container_width=True):
             _months = sorted(db.available_months())
             _idx = _months.index(sel_month) if sel_month in _months else -1
