@@ -768,9 +768,28 @@ with tab_dash:
             st.info("Set this month's income (Budget tab) to compare against the 50/30 target.")
         else:
             n_pct, w_pct = need_sp / base * 100, want_sp / base * 100
-            c1, c2 = st.columns(2)
-            c1.metric("✅ Needs", f"₹{need_sp:,.0f}", f"{n_pct:.0f}% · target 50%", delta_color="off")
-            c2.metric("🛍️ Wants", f"₹{want_sp:,.0f}", f"{w_pct:.0f}% · target 30%", delta_color="off")
+
+            # budget per bucket (carry forward from the most recent prior month)
+            def _d_eff_budget(c):
+                if c in d_budgets:
+                    return float(d_budgets[c])
+                p = db.latest_budget(c, sel_month)
+                return float(p) if p is not None else 0.0
+
+            need_budget = sum(_d_eff_budget(c) for c in d_needs)
+            want_budget = sum(_d_eff_budget(c) for c in d_wants)
+
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("✅ Needs spent", f"₹{need_sp:,.0f}",
+                      f"{n_pct:.0f}% · target 50%", delta_color="off")
+            c2.metric("Needs budget", f"₹{need_budget:,.0f}",
+                      f"Left ₹{need_budget - need_sp:,.0f}",
+                      delta_color="normal" if need_budget - need_sp >= 0 else "inverse")
+            c3.metric("🛍️ Wants spent", f"₹{want_sp:,.0f}",
+                      f"{w_pct:.0f}% · target 30%", delta_color="off")
+            c4.metric("Wants budget", f"₹{want_budget:,.0f}",
+                      f"Left ₹{want_budget - want_sp:,.0f}",
+                      delta_color="normal" if want_budget - want_sp >= 0 else "inverse")
 
             _rows = [
                 {"bar": "Actual", "part": "Needs", "pct": n_pct, "order": 0},
