@@ -36,7 +36,7 @@ _PET_RE = re.compile(r"sud(?:h)?eeksha|pet\s*expense|\bhuft\b|super\s*tails|\bpe
 _BESCOM_RE = re.compile(r"bescom", re.I)  # Bangalore electricity board -> Electricity
 
 CATEGORIES = [
-    "Income", "Groceries", "Food & Dining", "Transport", "Shopping",
+    "Income", "Groceries", "Food & Dining", "Petrol/Diesel", "Shopping",
     "Utilities", "Rent & Housing", "Entertainment", "Health", "Travel",
     "Subscriptions", "Education", "Investments", "Insurance", "Loan & EMI",
     "Personal Care", "Services", "Astrology", "Gifts & Donations", "Food-Meat",
@@ -51,8 +51,8 @@ RULES = {
     "starbucks": "Food & Dining", "cafe": "Food & Dining", "dominos": "Food & Dining",
     "bigbasket": "Groceries", "blinkit": "Groceries", "zepto": "Groceries",
     "dmart": "Groceries", "grofers": "Groceries", "instamart": "Groceries",
-    "uber": "Transport", "ola": "Transport", "rapido": "Transport", "irctc": "Transport",
-    "fuel": "Transport", "petrol": "Transport", "metro": "Transport", "fastag": "Transport",
+    "uber": "Petrol/Diesel", "ola": "Petrol/Diesel", "rapido": "Petrol/Diesel", "irctc": "Petrol/Diesel",
+    "fuel": "Petrol/Diesel", "petrol": "Petrol/Diesel", "metro": "Petrol/Diesel", "fastag": "Petrol/Diesel",
     "amazon": "Shopping", "flipkart": "Shopping", "myntra": "Shopping", "ajio": "Shopping",
     "electricity": "Utilities", "water bill": "Utilities", "gas": "Utilities",
     "broadband": "Utilities", "airtel": "Utilities", "jio": "Utilities", "recharge": "Utilities",
