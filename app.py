@@ -214,6 +214,30 @@ with tab_config:
         st.success("Saved.")
     st.caption("Carries forward to future months. Same value shown in 🎯 Budget & Fixed.")
 
+    # ---------- Manual monthly income (overrides the figure computed from credits) ----------
+    st.markdown("#### 💵 Monthly income (take-home)")
+
+    def _eff_income_cfg():
+        if "__INCOME__" in _allbudgets_cfg:
+            return float(_allbudgets_cfg["__INCOME__"])
+        prev = db.latest_budget("__INCOME__", sel_month)
+        return float(prev) if prev is not None else 0.0
+
+    _ic1, _ic2 = st.columns([2, 1], vertical_alignment="bottom")
+    _cfg_income = _ic1.number_input(f"Monthly income for {sel_month} (₹)", min_value=0.0,
+                                    value=_eff_income_cfg(), step=1000.0, key=f"cfg_income_{sel_month}")
+    _icb1, _icb2 = _ic2.columns(2)
+    if _icb1.button("Save", key="cfg_save_income", use_container_width=True):
+        db.set_budget(sel_month, "__INCOME__", _cfg_income)
+        st.success("Saved.")
+    if _icb2.button("Clear", key="cfg_clear_income", use_container_width=True):
+        db.delete_budget(sel_month, "__INCOME__")
+        st.success("Cleared — income will be computed from credits again.")
+        st.rerun()
+    st.caption("Overrides the income auto-computed from money-in transactions, so the 50/30/20 "
+               "split and savings don't depend on credits being categorized perfectly. "
+               "Leave 0 / Clear to use the computed figure.")
+
     st.divider()
 
     # ---------- Add / Remove a category (shared with Budget & Fixed) ----------
