@@ -73,6 +73,38 @@ def narrative_insight(summary, trend):
     return complete_text(system, user, max_tokens=1000)
 
 
+def money_coach(summary, prev_summary, top_merchants, month):
+    """2-3 specific, actionable money-coach tips grounded in this month's real data (LLM).
+    Compares category spend vs the previous month and names merchants. Returns markdown."""
+    if not have_llm():
+        return None
+    import json
+    # precompute category deltas vs last month so the model doesn't have to do arithmetic
+    this_cats = {r["category"]: r["spent"] for r in summary.get("by_category", [])}
+    prev_cats = {r["category"]: r["spent"] for r in (prev_summary or {}).get("by_category", [])}
+    deltas = []
+    for cat, amt in this_cats.items():
+        p = prev_cats.get(cat, 0.0)
+        pct = round((amt - p) / p * 100) if p else None
+        deltas.append({"category": cat, "this_month": amt, "last_month": p, "pct_change": pct})
+    deltas.sort(key=lambda d: -(d["this_month"]))
+
+    system = (
+        "You are a sharp, encouraging personal-finance coach. Give EXACTLY 2-3 bullet-point tips, each "
+        "ONE sentence, grounded strictly in the data provided — never invent numbers. Each tip must cite "
+        "a real figure (₹ INR) and be actionable (e.g. a concrete spending cap or a category to trim). "
+        "Call out the single biggest increase vs last month and the heaviest merchant/category. "
+        "End with one short encouraging line about savings if net is positive. No preamble, no fluff."
+    )
+    user = json.dumps({
+        "month": month,
+        "this_month_summary": summary,
+        "category_changes_vs_last_month": deltas[:8],
+        "top_merchants": top_merchants[:6],
+    }, default=str)
+    return complete_text(system, user, max_tokens=700)
+
+
 def unusual_transactions(all_txns, month, min_history=5):
     """Flag current-month debits that look unusual vs history: category outliers or new big merchants."""
     all_txns = [t for t in all_txns if not t.get("ignored")]   # skip user-ignored rows

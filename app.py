@@ -862,9 +862,10 @@ with tab_dash:
                     st.write(f"• {f['date']} — ₹{f['amount']:,.0f} · {f['category']} · "
                              f"{f['description']} — _{f['reason']}_")
 
-        # --- AI narrative insight (on demand) ---
+        # --- AI narrative insight + Money Coach (on demand) ---
         st.divider()
-        if st.button("✨ Generate AI insight for this month"):
+        _ai1, _ai2 = st.columns(2)
+        if _ai1.button("✨ Generate AI insight for this month", use_container_width=True):
             trend_full = []
             for m in sorted(db.available_months()):
                 ms = recommend.monthly_summary(db.get_transactions(month=m), db.get_budgets(m), fixed)
@@ -876,6 +877,24 @@ with tab_dash:
                 st.markdown(note)
             else:
                 st.info("Connect ANTHROPIC_API_KEY for AI insights.")
+        if _ai2.button("🧠 Money Coach — actionable tips", use_container_width=True):
+            # previous month's summary for category deltas
+            _months = sorted(db.available_months())
+            _idx = _months.index(sel_month) if sel_month in _months else -1
+            _prev_sum = None
+            if _idx > 0:
+                _pm = _months[_idx - 1]
+                _prev_sum = recommend.monthly_summary(
+                    db.get_transactions(month=_pm), db.get_budgets(_pm),
+                    db.get_fixed_expenses(_pm))
+            with st.spinner("Coaching…"):
+                tips = insights.money_coach(summary, _prev_sum,
+                                            recommend.top_merchants(txns, 6), sel_month)
+            if tips:
+                st.markdown("### 🧠 Money Coach")
+                st.markdown(tips)
+            else:
+                st.info("Connect ANTHROPIC_API_KEY for AI coaching.")
 
 # ===================== RECOMMENDATIONS =====================
 with tab_reco:
