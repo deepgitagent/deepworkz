@@ -1127,7 +1127,7 @@ with tab_dash:
 # ===================== DASHBOARD (DRAFT) — Needs / Wants / Savings =====================
 with tab_draft:
     st.subheader(f"📝 Dashboard (draft) — {sel_month}")
-    st.caption("Experimental view built around the 50/30/20 rule — Needs / Wants / Savings. "
+    st.caption("Experimental view organised around Needs vs Wants (50 / 30). "
                "Classify categories in ⚙️ Config to populate it.")
     d_txns = db.get_transactions(month=sel_month)
     d_budgets = db.get_budgets(sel_month)
@@ -1176,35 +1176,30 @@ with tab_draft:
         st.caption(f"Income ₹{income:,.0f} · Invested ₹{invested:,.0f}")
 
         st.divider()
-        # --- 50 / 30 / 20 split ---
-        st.markdown("### ⚖️ Needs · Wants · Savings — 50 / 30 / 20")
-        st.caption("Guideline: of your income, ~50% on Needs, ~30% on Wants, ~20% to Savings. "
+        # --- Needs vs Wants split ---
+        st.markdown("### ⚖️ Needs · Wants — 50 / 30")
+        st.caption("Guideline: of your income, ~50% on Needs, ~30% on Wants. "
                    "Top bar = your actual split · bottom bar = the target.")
         base = income if income else total_spend
         if base <= 0:
-            st.info("Set this month's income (Budget tab) to compare against the 50/30/20 target.")
+            st.info("Set this month's income (Budget tab) to compare against the 50/30 target.")
         else:
-            _sav = max((income - total_spend), 0.0) if income else 0.0
-            n_pct, w_pct, s_pct = need_sp / base * 100, want_sp / base * 100, _sav / base * 100
-            c1, c2, c3 = st.columns(3)
+            n_pct, w_pct = need_sp / base * 100, want_sp / base * 100
+            c1, c2 = st.columns(2)
             c1.metric("✅ Needs", f"₹{need_sp:,.0f}", f"{n_pct:.0f}% · target 50%", delta_color="off")
             c2.metric("🛍️ Wants", f"₹{want_sp:,.0f}", f"{w_pct:.0f}% · target 30%", delta_color="off")
-            c3.metric("🐖 Savings", f"₹{_sav:,.0f}", f"{s_pct:.0f}% · target 20%", delta_color="off")
 
             _rows = [
-                {"bar": "Actual", "part": "Needs",   "pct": n_pct, "order": 0},
-                {"bar": "Actual", "part": "Wants",   "pct": w_pct, "order": 1},
-                {"bar": "Actual", "part": "Savings", "pct": max(s_pct, 0), "order": 2},
-                {"bar": "Target", "part": "Needs",   "pct": 50, "order": 0},
-                {"bar": "Target", "part": "Wants",   "pct": 30, "order": 1},
-                {"bar": "Target", "part": "Savings", "pct": 20, "order": 2},
+                {"bar": "Actual", "part": "Needs", "pct": n_pct, "order": 0},
+                {"bar": "Actual", "part": "Wants", "pct": w_pct, "order": 1},
+                {"bar": "Target", "part": "Needs", "pct": 50, "order": 0},
+                {"bar": "Target", "part": "Wants", "pct": 30, "order": 1},
             ]
             if uncl_sp > 0:
                 _rows.append({"bar": "Actual", "part": "Unclassified",
                               "pct": uncl_sp / base * 100, "order": 3})
             _bdf = pd.DataFrame(_rows)
-            _cmap = {"Needs": "#2ecc71", "Wants": "#4c9be8",
-                     "Savings": "#f4c20d", "Unclassified": "#8a93a6"}
+            _cmap = {"Needs": "#2ecc71", "Wants": "#4c9be8", "Unclassified": "#8a93a6"}
             _chart = alt.Chart(_bdf).mark_bar().encode(
                 x=alt.X("pct:Q", title="% of income", stack="zero",
                         axis=alt.Axis(labelColor="#b9c0cf", titleColor="#b9c0cf")),
