@@ -167,9 +167,66 @@ db.seed_month_from_previous(sel_month)   # replicate the budget template into ne
 db.seed_fixed_from_previous(sel_month)   # carry recurring fixed costs forward into new months
 st.sidebar.caption("LLM: " + ("✅ connected" if have_llm() else "⚠️ off (set ANTHROPIC_API_KEY)"))
 
-tab_upload, tab_budget, tab_dash, tab_reco = st.tabs(
-    ["📥 Import", "🎯 Budget & Fixed", "📊 Dashboard", "💡 Recommendations"]
+tab_config, tab_upload, tab_budget, tab_nw, tab_dash, tab_reco = st.tabs(
+    ["⚙️ Config", "📥 Import", "🎯 Budget & Fixed", "⚖️ Needs & Wants",
+     "📊 Dashboard", "💡 Recommendations"]
 )
+
+# ===================== CONFIG — classify categories as Need / Want =====================
+with tab_config:
+    st.subheader("⚙️ Configuration — classify your categories")
+    st.caption("Tag each budget and fixed-expense category as a **Need** or a **Want**. "
+               "The **⚖️ Needs & Wants** tab then splits your spending using these tags. "
+               "This is global — it applies to every month.")
+
+    _kinds = db.get_category_kinds()
+
+    # all categories that show up in Budget & Fixed: budgetable non-fixed cats + fixed cats
+    _no_budget_cfg = {"Income", "Self Transfer", "Credit Card Payment"}
+    _always_cfg = {"Gifts & Donations", "Travel", "Miscellaneous", "Ma-Miscellaneous", "Whey protein",
+                   "Pet Expense", "Transport", "Personal Care", "Broadband"}
+    _used_cfg = {t["category"] for t in db.get_transactions() if t.get("category")}
+    _custom_cfg = set(db.get_custom_categories())
+    _hidden_cfg = set(db.get_hidden_categories())
+    _allbudgets_cfg = db.get_budgets(sel_month)
+    _fixed_cats_cfg = sorted({f["category"] for f in db.get_fixed_expenses(sel_month) if f["category"]})
+    _all_cats_cfg = list(CATEGORIES) + [c for c in _custom_cfg if c not in CATEGORIES]
+    _budget_cats_cfg = sorted({
+        c for c in _all_cats_cfg
+        if c not in _no_budget_cfg and c not in _fixed_cats_cfg and c not in _hidden_cfg
+        and (c in _used_cfg or c in _always_cfg or c in _custom_cfg or c in _allbudgets_cfg)
+    })
+
+    def _kind_row(cat, prefix):
+        col1, col2 = st.columns([3, 2], vertical_alignment="center")
+        col1.markdown(f"**{cat}**")
+        cur = _kinds.get(cat)
+        idx = {"need": 0, "want": 1}.get(cur, None)
+        pick = col2.radio(cat, ["Need", "Want"], index=idx, horizontal=True,
+                          key=f"{prefix}_kind_{cat}", label_visibility="collapsed")
+        new = {"Need": "need", "Want": "want"}.get(pick)
+        if new != cur:
+            db.set_category_kind(cat, new)
+            st.rerun()
+
+    _unset = [c for c in (_budget_cats_cfg + _fixed_cats_cfg) if c not in _kinds]
+    if _unset:
+        st.info(f"⚠️ {len(_unset)} categories not yet classified: " + ", ".join(_unset))
+
+    st.markdown("#### 🎯 Budget categories")
+    if _budget_cats_cfg:
+        for c in _budget_cats_cfg:
+            _kind_row(c, "bud")
+    else:
+        st.caption("No budget categories yet.")
+
+    st.divider()
+    st.markdown("#### 📌 Fixed / recurring categories")
+    if _fixed_cats_cfg:
+        for c in _fixed_cats_cfg:
+            _kind_row(c, "fix")
+    else:
+        st.caption("No fixed-expense categories yet.")
 
 # ===================== IMPORT =====================
 with tab_upload:
@@ -641,6 +698,74 @@ with tab_budget:
                                      month=sel_month, recurring=True)
                 st.success(f"Added {s['name']} as a fixed expense.")
                 st.rerun()
+
+# ===================== NEEDS & WANTS =====================
+with tab_nw:
+    st.subheader(f"⚖️ Needs & Wants — {sel_month}")
+    kinds = db.get_category_kinds()
+    if not kinds:
+        st.info("No categories classified yet. Open the **⚙️ Config** tab, tag each category "
+                "as a **Need** or a **Want**, then come back here.")
+    else:
+        nw_txns = db.get_transactions(month=sel_month)
+        nw_budgets = db.get_budgets(sel_month)
+        nw_fixed = db.get_fixed_expenses(sel_month)
+        nw_summary = recommend.monthly_summary(nw_txns, nw_budgets, nw_fixed)
+        spent_by_cat = {r["category"]: r["spent"] for r in nw_summary["by_category"]}
+
+        # categories to show = anything with spend this month, a budget line, or a classification
+        cats_all = (set(spent_by_cat)
+                    | {k for k in nw_budgets if not k.startswith("__")}
+                    | set(kinds))
+        needs = sorted(c for c in cats_all if kinds.get(c) == "need")
+        wants = sorted(c for c in cats_all if kinds.get(c) == "want")
+        unclassified = sorted(c for c in cats_all
+                              if c not in kinds and spent_by_cat.get(c, 0) > 0)
+
+        need_spend = sum(spent_by_cat.get(c, 0.0) for c in needs)
+        want_spend = sum(spent_by_cat.get(c, 0.0) for c in wants)
+        uncl_spend = sum(spent_by_cat.get(c, 0.0) for c in unclassified)
+        tot = need_spend + want_spend + uncl_spend
+
+        mm1, mm2, mm3 = st.columns(3)
+        mm1.metric("✅ Needs spend", f"₹{need_spend:,.0f}",
+                   f"{need_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
+        mm2.metric("🛍️ Wants spend", f"₹{want_spend:,.0f}",
+                   f"{want_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
+        mm3.metric("❓ Unclassified", f"₹{uncl_spend:,.0f}",
+                   f"{uncl_spend / tot * 100:.0f}% of spend" if tot else None, delta_color="off")
+        st.caption("Rule-of-thumb split: ~50% Needs · ~30% Wants · ~20% savings.")
+
+        def _nw_section(title, cat_list):
+            st.markdown(f"### {title}")
+            if not cat_list:
+                st.caption("Nothing classified here yet.")
+                return
+            h1, h2, h3, h4 = st.columns([3, 2, 2, 2])
+            h1.caption("Category"); h2.caption("Budget ₹"); h3.caption("Spent ₹"); h4.caption("Left ₹")
+            sec_budget = sec_spent = 0.0
+            for c in cat_list:
+                r1, r2, r3, r4 = st.columns([3, 2, 2, 2], vertical_alignment="center")
+                r1.markdown(f"**{c}**")
+                bval = float(nw_budgets.get(c, 0.0))
+                newb = r2.number_input(c, min_value=0.0, value=bval, step=500.0,
+                                       key=f"nw_b_{sel_month}_{c}", label_visibility="collapsed")
+                if newb != bval:
+                    db.set_budget(sel_month, c, newb)
+                sp = spent_by_cat.get(c, 0.0)
+                r3.markdown(f"₹{sp:,.0f}")
+                left = newb - sp
+                r4.markdown(f":green[₹{left:,.0f}]" if left >= 0 else f":red[₹{left:,.0f}]")
+                sec_budget += newb; sec_spent += sp
+            st.markdown(f"**Subtotal — Budget ₹{sec_budget:,.0f} · Spent ₹{sec_spent:,.0f}**")
+
+        _nw_section("✅ Needs", needs)
+        st.divider()
+        _nw_section("🛍️ Wants", wants)
+        if unclassified:
+            st.divider()
+            st.warning("These categories have spend but aren't classified — "
+                       "tag them in the **⚙️ Config** tab: " + ", ".join(unclassified))
 
 # ===================== DASHBOARD =====================
 with tab_dash:

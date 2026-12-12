@@ -86,6 +86,12 @@ def init_db():
                 name       TEXT PRIMARY KEY,      -- category hidden from pickers/budget (built-in or custom)
                 created_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS category_kinds (
+                category   TEXT PRIMARY KEY,      -- a budget/fixed category
+                kind       TEXT NOT NULL,         -- 'need' | 'want'
+                updated_at TEXT
+            );
             """
         )
         # migration: per-transaction manual-override flag (locks manual category edits)
@@ -444,3 +450,26 @@ def unhide_category(name):
 def get_hidden_categories():
     with _conn() as c:
         return [r["name"] for r in c.execute("SELECT name FROM hidden_categories").fetchall()]
+
+
+# ---------- Need / Want classification (for the Needs & Wants view) ----------
+def set_category_kind(category, kind):
+    """Classify a category as 'need' or 'want'. kind=None clears the classification."""
+    if not category:
+        return
+    with _conn() as c:
+        if kind in ("need", "want"):
+            c.execute(
+                """INSERT INTO category_kinds (category, kind, updated_at) VALUES (?,?,?)
+                   ON CONFLICT(category) DO UPDATE SET kind=excluded.kind, updated_at=excluded.updated_at""",
+                (category, kind, datetime.utcnow().isoformat()),
+            )
+        else:
+            c.execute("DELETE FROM category_kinds WHERE category=?", (category,))
+
+
+def get_category_kinds():
+    """Returns {category: 'need'|'want'} for all classified categories."""
+    with _conn() as c:
+        return {r["category"]: r["kind"]
+                for r in c.execute("SELECT category, kind FROM category_kinds").fetchall()}
