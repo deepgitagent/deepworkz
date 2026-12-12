@@ -197,6 +197,25 @@ with tab_config:
         and (c in _used_cfg or c in _always_cfg or c in _custom_cfg or c in _allbudgets_cfg)
     })
 
+    # ---------- Total monthly budget (same setting as Budget & Fixed) ----------
+    st.markdown("#### 💰 Total monthly budget")
+
+    def _eff_total_cfg():
+        if "__TOTAL__" in _allbudgets_cfg:
+            return float(_allbudgets_cfg["__TOTAL__"])
+        prev = db.latest_budget("__TOTAL__", sel_month)
+        return float(prev) if prev is not None else 0.0
+
+    _tc1, _tc2 = st.columns([2, 1], vertical_alignment="bottom")
+    _cfg_total = _tc1.number_input(f"Total monthly budget for {sel_month} (₹)", min_value=0.0,
+                                   value=_eff_total_cfg(), step=1000.0, key=f"cfg_total_{sel_month}")
+    if _tc2.button("Save total budget", key="cfg_save_total", use_container_width=True):
+        db.set_budget(sel_month, "__TOTAL__", _cfg_total)
+        st.success("Saved.")
+    st.caption("Carries forward to future months. Same value shown in 🎯 Budget & Fixed.")
+
+    st.divider()
+
     # ---------- Add / Remove a category (shared with Budget & Fixed) ----------
     with st.expander("➕ Add / 🗑 Remove a category"):
         st.caption("Categories added here also appear in Budget & Fixed. "
