@@ -801,11 +801,6 @@ with tab_nw:
         unclassified = sorted(c for c in cats_all
                               if c not in kinds and spent_by_cat.get(c, 0) > 0)
 
-        need_spend = sum(spent_by_cat.get(c, 0.0) for c in needs)
-        want_spend = sum(spent_by_cat.get(c, 0.0) for c in wants)
-        uncl_spend = sum(spent_by_cat.get(c, 0.0) for c in unclassified)
-        tot = need_spend + want_spend + uncl_spend
-
         # effective per-category budget (carry forward from the most recent prior month)
         def _eff_budget(c):
             if c in nw_budgets:
@@ -816,59 +811,34 @@ with tab_nw:
         need_budget = sum(_eff_budget(c) for c in needs)
         want_budget = sum(_eff_budget(c) for c in wants)
 
-        # --- Totals on top: Budget · Spent · Left for each bucket ---
-        ncol, wcol = st.columns(2)
-        with ncol:
-            st.markdown("#### ✅ Needs")
-            a, b, d = st.columns(3)
-            a.metric("Budget", f"₹{need_budget:,.0f}")
-            b.metric("Spent", f"₹{need_spend:,.0f}")
-            _nl = need_budget - need_spend
-            d.metric("Left", f"₹{_nl:,.0f}", delta="Under" if _nl >= 0 else "Over",
-                     delta_color="normal" if _nl >= 0 else "inverse")
-        with wcol:
-            st.markdown("#### 🛍️ Wants")
-            a, b, d = st.columns(3)
-            a.metric("Budget", f"₹{want_budget:,.0f}")
-            b.metric("Spent", f"₹{want_spend:,.0f}")
-            _wl = want_budget - want_spend
-            d.metric("Left", f"₹{_wl:,.0f}", delta="Under" if _wl >= 0 else "Over",
-                     delta_color="normal" if _wl >= 0 else "inverse")
-        _share = (f"Spend split — Needs {need_spend / tot * 100:.0f}% · "
-                  f"Wants {want_spend / tot * 100:.0f}%"
-                  f"{f' · Unclassified ₹{uncl_spend:,.0f}' if uncl_spend else ''}") if tot else ""
-        st.caption((_share + "  ·  " if _share else "")
-                   + "Rule-of-thumb: ~50% Needs · ~30% Wants · ~20% savings.")
+        # --- Totals on top: just the Needs & Wants budget (spend detail lives on the dashboard) ---
+        mm1, mm2 = st.columns(2)
+        mm1.metric("✅ Total Needs budget", f"₹{need_budget:,.0f}")
+        mm2.metric("🛍️ Total Wants budget", f"₹{want_budget:,.0f}")
+        st.caption("Set your budget per category below. See **📝 Dashboard (draft)** for spend, "
+                   "the Needs/Wants breakdown and the 50/30/20 split.")
 
         def _nw_section(title, cat_list):
             st.markdown(f"### {title}")
             if not cat_list:
                 st.caption("Nothing classified here yet.")
                 return
-            h1, h2, h3, h4 = st.columns([3, 2, 2, 2])
-            h1.caption("Category"); h2.caption("Budget ₹"); h3.caption("Spent ₹"); h4.caption("Left ₹")
-            sec_budget = sec_spent = 0.0
+            h1, h2 = st.columns([3, 2])
+            h1.caption("Category"); h2.caption("Budget ₹")
+            sec_budget = 0.0
             for c in cat_list:
-                r1, r2, r3, r4 = st.columns([3, 2, 2, 2], vertical_alignment="center")
+                r1, r2 = st.columns([3, 2], vertical_alignment="center")
                 r1.markdown(f"**{c}**")
                 # carry forward: default to this month's value, else the most recent prior month
-                if c in nw_budgets:
-                    bval = float(nw_budgets[c])
-                else:
-                    _prevb = db.latest_budget(c, sel_month)
-                    bval = float(_prevb) if _prevb is not None else 0.0
+                bval = _eff_budget(c)
                 newb = r2.number_input(c, min_value=0.0, value=bval, step=500.0,
                                        key=f"nw_b_{sel_month}_{c}", label_visibility="collapsed")
-                # persist whenever it differs from what's actually stored for this month
+                # persist whenever it differs from what's stored for this month
                 # (this also writes the carried-forward value into the new month)
                 if newb != float(nw_budgets.get(c, 0.0)):
                     db.set_budget(sel_month, c, newb)
-                sp = spent_by_cat.get(c, 0.0)
-                r3.markdown(f"₹{sp:,.0f}")
-                left = newb - sp
-                r4.markdown(f":green[₹{left:,.0f}]" if left >= 0 else f":red[₹{left:,.0f}]")
-                sec_budget += newb; sec_spent += sp
-            st.markdown(f"**Subtotal — Budget ₹{sec_budget:,.0f} · Spent ₹{sec_spent:,.0f}**")
+                sec_budget += newb
+            st.markdown(f"**Subtotal budget — ₹{sec_budget:,.0f}**")
 
         _nw_section("✅ Needs", needs)
         st.divider()
